@@ -35,7 +35,10 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
           <Sliders size={13} color="#00d4c8" />
         </div>
         <div style={{ fontSize: 11.5, color: '#9ba4b5' }}>
-          {selectedClip && (selectedClip.type === 'video' || selectedClip.type === 'image')
+          {selectedClip &&
+          (selectedClip.type === 'video' ||
+            selectedClip.type === 'image' ||
+            selectedClip.type === 'ai-scene')
             ? `Đang áp dụng cho: ${selectedClip.name}`
             : 'Chọn 1 clip video/ảnh trên Timeline hoặc áp dụng cho toàn bộ video.'}
         </div>

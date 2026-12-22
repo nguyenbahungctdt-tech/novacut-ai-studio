@@ -2,8 +2,8 @@ import type { LanguageCode } from '../types/editor';
 
 export const TRANSLATIONS = {
   vi: {
-    appName: 'NovaCut AI',
-    untitledProject: 'Dự án Video AI mới',
+    appName: 'Dakken AI',
+    untitledProject: 'Du Lịch Dakken — Video AI',
     exportVideo: 'Xuất Video',
     apiSettings: 'Cài đặt AI',
     saveProject: 'Lưu dự án',
@@ -56,8 +56,8 @@ export const TRANSLATIONS = {
     resetAll: 'Đặt lại',
   },
   en: {
-    appName: 'NovaCut AI',
-    untitledProject: 'New AI Video Project',
+    appName: 'Dakken AI',
+    untitledProject: 'Du Lich Dakken — AI Video',
     exportVideo: 'Export',
     apiSettings: 'AI Keys',
     saveProject: 'Save JSON',

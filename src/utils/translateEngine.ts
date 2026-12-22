@@ -18,23 +18,23 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
 ];
 
 const OFFLINE_PHRASEBOOK: Record<string, Record<string, string>> = {
-  'Chào mừng bạn đến với NovaCut AI Studio': {
-    en: 'Welcome to NovaCut AI Studio',
-    ja: 'NovaCut AI Studioへようこそ',
-    ko: 'NovaCut AI 스튜디오에 오신 것을 환영합니다',
-    zh: '欢迎来到 NovaCut AI 工作室',
-    fr: 'Bienvenue dans NovaCut AI Studio',
-    es: 'Bienvenido a NovaCut AI Studio',
-    th: 'ยินดีต้อนรับสู่ NovaCut AI Studio',
+  'Chào mừng bạn đến với Dakken AI Studio': {
+    en: 'Welcome to Dakken AI Studio',
+    ja: 'Dakken AI Studioへようこそ',
+    ko: 'Dakken AI 스튜디오에 오신 것을 환영합니다',
+    zh: '欢迎来到 Dakken AI 工作室',
+    fr: 'Bienvenue dans Dakken AI Studio',
+    es: 'Bienvenido a Dakken AI Studio',
+    th: 'ยินดีต้อนรับสู่ Dakken AI Studio',
   },
-  'Tạo video AI, lồng tiếng và dịch phụ đề trong một cú nhấp': {
-    en: 'Create AI videos, dubbing, and subtitle translation in one click',
-    ja: 'ワンクリックでAI動画作成、吹き替え、字幕翻訳を実現',
-    ko: '클릭 한 번으로 AI 비디오 제작, 더빙 및 자막 번역',
-    zh: '一键生成 AI 视频、配音与多语言字幕翻译',
-    fr: 'Créez des vidéos IA, du doublage et des sous-titres en un clic',
-    es: 'Crea videos con IA, doblaje y traducción de subtítulos en un clic',
-    th: 'สร้างวิดีโอ AI พากย์เสียง และแปลคำบรรยายได้ในคลิกเดียว',
+  'Tạo video AI dài 2–5 phút, lồng tiếng và dịch phụ đề trong một cú nhấp': {
+    en: 'Create 2–5 minute AI videos, dubbing, and subtitle translation in one click',
+    ja: 'ワンクリックで2〜5分のAI動画作成、吹き替え、字幕翻訳を実現',
+    ko: '클릭 한 번으로 2~5분 AI 비디오 제작, 더빙 및 자막 번역',
+    zh: '一键生成 2–5 分钟 AI 视频、配音与多语言字幕翻译',
+    fr: 'Créez des vidéos IA de 2 à 5 minutes, du doublage et des sous-titres en un clic',
+    es: 'Crea videos con IA de 2 a 5 minutos, doblaje y subtítulos en un clic',
+    th: 'สร้างวิดีโอ AI ยาว 2–5 นาที พากย์เสียง และแปลคำบรรยายได้ในคลิกเดียว',
   },
   'Chỉnh sửa đa lớp mượt mà và xuất video ngay trên trình duyệt': {
     en: 'Smooth multi-track editing and instant video export right in your browser',

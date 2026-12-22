@@ -69,8 +69,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     }));
   };
 
-  const isVisual = clip.type === 'video' || clip.type === 'image' || clip.type === 'text' || clip.type === 'sticker';
-  const isMediaVisual = clip.type === 'video' || clip.type === 'image';
+  const isVisual =
+    clip.type === 'video' ||
+    clip.type === 'image' ||
+    clip.type === 'ai-scene' ||
+    clip.type === 'text' ||
+    clip.type === 'sticker';
+  const isMediaVisual = clip.type === 'video' || clip.type === 'image' || clip.type === 'ai-scene';
   const hasAudio = clip.type === 'audio' || clip.type === 'video';
 
   return (

@@ -33,7 +33,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [renderedUrl, setRenderedUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const safeFileName = (projectTitle || 'novacut-video')
+  const safeFileName = (projectTitle || 'dakken-video')
     .replace(/[^a-zA-Z0-9\u00C0-\u024F\u1E00-\u1EFF_-]+/g, '_')
     .slice(0, 48);
 

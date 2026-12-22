@@ -47,7 +47,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           >
             <ShieldCheck size={18} color="#00d4c8" style={{ flexShrink: 0, marginTop: 1 }} />
             <div>
-              Mọi tính năng của <strong>NovaCut AI Studio</strong> đều hoạt động sẵn ngay trên trình duyệt mà <strong>không bắt buộc nhập khóa API</strong>. Nếu bạn nhập thêm khóa bên dưới, ứng dụng sẽ nâng cấp sang mô hình đám mây (chỉ lưu cục bộ trong trình duyệt của bạn).
+              Mọi tính năng của <strong>Dakken AI Studio</strong> đều hoạt động sẵn ngay trên trình duyệt mà <strong>không bắt buộc nhập khóa API</strong>. Nếu bạn nhập thêm khóa bên dưới, ứng dụng sẽ nâng cấp sang mô hình đám mây (chỉ lưu cục bộ trong trình duyệt của bạn).
             </div>
           </div>
 

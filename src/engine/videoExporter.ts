@@ -53,6 +53,9 @@ export async function exportTimelineToWebM(
           const source = audioCtx.createBufferSource();
           source.buffer = audioBuf;
           source.playbackRate.value = clip.speed || 1;
+          if (clip.loop) {
+            source.loop = true;
+          }
           const gain = audioCtx.createGain();
           gain.gain.value = clip.volume ?? 1;
           source.connect(gain);

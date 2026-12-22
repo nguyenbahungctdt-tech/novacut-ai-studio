@@ -28,7 +28,7 @@ export const VoiceTtsPanel: React.FC<VoiceTtsPanelProps> = ({
   onNotify,
 }) => {
   const [text, setText] = useState(
-    'Chào mừng các bạn đến với NovaCut AI Studio. Hôm nay chúng ta sẽ cùng tạo một thước phim thật ấn tượng!'
+    'Chào mừng các bạn đến với Dakken AI Studio. Hôm nay chúng ta sẽ cùng khám phá hành trình du lịch tuyệt đẹp!'
   );
   const [lang, setLang] = useState('vi-VN');
   const [voicePreset, setVoicePreset] = useState<'nova' | 'alloy' | 'echo' | 'shimmer'>('nova');

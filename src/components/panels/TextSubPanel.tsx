@@ -239,7 +239,7 @@ export const TextSubPanel: React.FC<TextSubPanelProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'novacut-subtitles.srt';
+    a.download = 'dakken-subtitles.srt';
     a.click();
     URL.revokeObjectURL(url);
     onNotify('Đã tải xuống tệp phụ đề .SRT!');

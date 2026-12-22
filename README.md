@@ -1,42 +1,43 @@
-# NovaCut AI Studio — Trình chỉnh sửa Video & AI Studio trên Web
+# Dakken AI Studio — Du Lịch Dakken (`dulichdakken.vercel.app`)
 
-**NovaCut AI Studio** là ứng dụng chỉnh sửa video trực tuyến chuyên nghiệp theo phong cách **CapCut Desktop**, chạy mượt mà trực tiếp trên trình duyệt với đầy đủ tính năng dựng phim đa lớp, tạo video AI, đọc văn bản (TTS), thu âm lồng tiếng, tạo phụ đề tự động và dịch video đa ngôn ngữ.
+**Dakken AI Studio** là ứng dụng chỉnh sửa & tạo video AI trực tuyến chuyên nghiệp theo phong cách **CapCut Desktop**, hỗ trợ tạo **Video AI dài từ 2–5 phút (120–300 giây)** với hệ thống tự động phân cảnh điện ảnh, phụ đề Karaoke, đọc văn bản AI (TTS), thu âm lồng tiếng, dịch video đa ngôn ngữ và xuất video trực tiếp trên trình duyệt.
+
+## Triển khai lên `dulichdakken.vercel.app` (1 cú nhấp)
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnguyenbahungctdt-tech%2Fnovacut-ai-studio&project-name=dulichdakken&repository-name=dulichdakken)
+
+Hoặc triển khai bằng Vercel CLI:
+
+```bash
+npm install
+npx vercel --prod --name dulichdakken
+```
 
 ## Tính năng nổi bật
 
-- **Dựng phim Timeline đa lớp chuẩn CapCut**:
-  - 5 track độc lập: Phụ đề/Chữ (`T`), Ảnh phủ & Nhãn (`PiP`), Video chính (`V1`), Lồng tiếng/TTS (`MIC`), Nhạc nền (`BGM`).
-  - Kéo thả di chuyển clip có hút khớp từ tính (Magnetic Snap), cắt tỉa đầu/cuối (Trim), tách clip tại con trỏ (`S`), nhân bản (`Ctrl+D`), hoàn tác/làm lại (`Ctrl+Z` / `Ctrl+Y`).
-  - Hỗ trợ đầy đủ tỷ lệ khung hình: `16:9` (YouTube), `9:16` (TikTok/Reels), `1:1` (Vuông), `4:5` (Feed) kèm khung an toàn (Safe Zone).
-- **Tạo Video AI (Text-to-Video & Image-to-Video)**:
-  - Nhập mô tả hoặc chọn ảnh gốc, tùy chỉnh phong cách (Điện ảnh, Cyber Neon, Hoàng hôn Anime, Thiên nhiên 4K, Quảng cáo SP, Mơ màng AI) và chuyển động camera (Zoom In/Out, Pan, Orbit, Handheld).
-  - Xuất trực tiếp tệp video `.webm` và tự động chèn vào Timeline ngay lập tức mà không cần cấu hình phức tạp.
-- **Đọc văn bản AI (Text-to-Speech) & Thu âm Lồng tiếng trực tiếp**:
-  - Hỗ trợ đa ngôn ngữ (Tiếng Việt, Anh, Nhật, Hàn, Trung, Pháp, Tây Ban Nha, Thái), chỉnh tốc độ và cao độ giọng.
-  - Thu âm lồng tiếng qua Micro đồng bộ thời gian thực với video đang phát, hiển thị sóng âm (Waveform) trực quan.
+- **Tạo Video AI dài 2–5 phút (120–300 giây)**:
+  - Hỗ trợ tùy chọn nhanh **1 phút, 2 phút, 3 phút, 4 phút, 5 phút** hoặc thanh trượt tùy chỉnh từ `15s` đến `300s`.
+  - Tự động chia kịch bản thành **6–15 phân cảnh điện ảnh** với góc máy đa dạng (Zoom In/Out, Pan, Orbit, Handheld), hiệu ứng chuyển cảnh mượt, tùy chọn xen kẽ ảnh từ Thư viện, tự động gắn phụ đề Karaoke, giọng đọc lồng tiếng AI (TTS) và nhạc nền lặp liền mạch xuyên suốt 2–5 phút.
+- **Timeline đa lớp chuẩn CapCut**:
+  - 5 track độc lập: Phụ đề (`T`), Ảnh & PiP (`PiP`), Video chính (`V1`), Lồng tiếng (`MIC`), Nhạc nền (`BGM`).
+  - Hút khớp từ tính (Snap), nút **Vừa khung** cho video dài tới 5 phút, cắt tỉa 2 đầu, tách clip (`S`), nhân bản (`Ctrl+D`), hoàn tác/làm lại (`Ctrl+Z`/`Ctrl+Y`).
+- **Đọc văn bản AI (TTS) & Thu âm Lồng tiếng trực tiếp**:
+  - Hỗ trợ 8 ngôn ngữ (Tiếng Việt, Anh, Nhật, Hàn, Trung, Pháp, Tây Ban Nha, Thái), chỉnh tốc độ/cao độ giọng và thu âm Micro đồng bộ theo video.
 - **Chữ, Phụ đề tự động (Auto-Sub) & Nhập/Xuất `.SRT`**:
-  - Phụ đề Karaoke tô sáng từng từ kiểu CapCut, Tiêu đề Pop, Typewriter, phụ đề phim vàng điện ảnh.
-  - Tự động chia kịch bản thành các dòng phụ đề đúng nhịp, nhận diện giọng nói trực tiếp qua Micro, hỗ trợ nhập/xuất tệp `.SRT`/`.VTT`.
-- **Dịch Video & Lồng tiếng tự động (AI Video Translate + Auto-Dub)**:
-  - Dịch toàn bộ phụ đề trên Timeline sang 8 ngôn ngữ chỉ với 1 cú nhấp.
-  - Tùy chọn hiển thị phụ đề song ngữ (Gốc + Dịch) và tự động tạo giọng đọc lồng tiếng cho bản dịch.
-- **Thêm Ảnh phủ (PiP), Nhãn kêu gọi, Bộ lọc màu & Kho Nhạc nền**:
-  - Chèn ảnh PNG/JPG, logo, nhãn dán, kéo di chuyển trực tiếp trên màn hình xem trước.
-  - 9 bộ lọc màu điện ảnh (Cinematic, Teal & Orange, Vintage, Noir, Vivid...) + thanh trượt chỉnh sáng/tương phản/bão hòa/mờ/tối góc + hiệu ứng chuyển cảnh (Crossfade, Slide, Zoom, Wipe) & Ken Burns.
-  - Kho nhạc nền & hiệu ứng âm thanh (SFX) tổng hợp sẵn không bản quyền.
-- **Xuất Video thực tế (WebM HD/Full HD) & Lưu dự án JSON**:
-  - Render khung hình Canvas kết hợp trộn âm thanh đa track bằng Web Audio API + MediaRecorder, tải xuống trực tiếp tệp `.webm` và `.srt`.
-- **Tùy chọn nâng cấp AI Cloud**:
-  - Hoạt động ngay không cần API key, đồng thời cho phép nhập khóa **Google Gemini**, **OpenAI**, **ElevenLabs**, **Runway** trong mục **Cài đặt AI** (lưu cục bộ trên trình duyệt).
+  - Phụ đề Karaoke nổi bật từng từ, tự động chia kịch bản, nói qua Micro tạo phụ đề, nhập/xuất tệp `.SRT`/`.VTT`.
+- **Dịch Video & Lồng tiếng tự động (AI Translate + Auto-Dub)**:
+  - Dịch toàn bộ phụ đề sang 8 ngôn ngữ trong 1 cú nhấp, tùy chọn phụ đề song ngữ và tự động tạo giọng đọc bản dịch.
+- **Ảnh phủ (PiP), Nhãn dán, Bộ lọc màu & Xuất Video `.webm`**:
+  - 9 bộ lọc màu điện ảnh, chỉnh sáng/tương phản/bão hòa/mờ/tối góc, hiệu ứng Ken Burns, xuất video WebM (720p/1080p, 24/30/60fps) kèm trộn toàn bộ âm thanh đa track.
 
-## Chạy dự án cục bộ
+## Chạy cục bộ
 
 ```bash
 npm install
 npm run dev
 ```
 
-Build bản production:
+Build production:
 
 ```bash
 npm run build

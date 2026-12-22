@@ -33,6 +33,37 @@ export type FilterPreset =
 
 export type TextAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'typewriter' | 'karaoke';
 
+export type AiVideoStyle =
+  | 'cinematic'
+  | 'cyberpunk'
+  | 'anime'
+  | 'documentary'
+  | 'product'
+  | 'dreamscape';
+
+export type CameraMotion = 'zoom-in' | 'zoom-out' | 'pan-right' | 'orbit' | 'handheld';
+
+export type SceneEnvironment =
+  | 'sunrise-bay'
+  | 'mountain-mist'
+  | 'golden-city'
+  | 'neon-night'
+  | 'ocean-waves'
+  | 'forest-light'
+  | 'starlight-ridge';
+
+export interface AiSceneData {
+  prompt: string;
+  sceneTitle: string;
+  sceneIndex: number;
+  totalScenes: number;
+  style: AiVideoStyle;
+  camera: CameraMotion;
+  environment: SceneEnvironment;
+  seed: number;
+  referenceAssetId?: string;
+}
+
 export interface MediaAsset {
   id: string;
   name: string;
@@ -95,7 +126,7 @@ export interface StickerClipData {
 export interface TimelineClip {
   id: string;
   trackId: string;
-  type: 'video' | 'image' | 'audio' | 'text' | 'sticker';
+  type: 'video' | 'image' | 'audio' | 'text' | 'sticker' | 'ai-scene';
   assetId?: string;
   name: string;
   startTime: number; // timeline position in seconds
@@ -104,6 +135,7 @@ export interface TimelineClip {
   speed: number; // 0.25..4
   volume: number; // 0..2
   muted?: boolean;
+  loop?: boolean; // loop audio smoothly for long 2-5 minute projects
   fadeIn: number; // seconds
   fadeOut: number; // seconds
   transitionIn: TransitionType;
@@ -113,6 +145,7 @@ export interface TimelineClip {
   color: ColorAdjustments;
   textData?: TextClipData;
   stickerData?: StickerClipData;
+  aiSceneData?: AiSceneData;
   waveform?: number[];
   thumbnailUrl?: string;
   ttsText?: string;

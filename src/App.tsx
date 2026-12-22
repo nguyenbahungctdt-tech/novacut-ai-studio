@@ -13,8 +13,9 @@ import {
 import { type ApiSettings, type AspectRatio, DEFAULT_COLOR, DEFAULT_TRANSFORM, type FilterPreset, type LanguageCode, type LeftTab, type MediaAsset, type ProjectSnapshot, type StickerClipData, type TextAnimation, type TimelineClip, type Track } from './types/editor';
 import { TRANSLATIONS } from './i18n/translations';
 import { createStarterProject, INITIAL_TRACKS } from './utils/sampleProject';
-import { extractWaveformFromBlob } from './utils/audioSynth';
-import { speakBrowserPreview } from './utils/ttsEngine';
+import { extractWaveformFromBlob, generateSynthAudio } from './utils/audioSynth';
+import { generateSpeechAudio, speakBrowserPreview } from './utils/ttsEngine';
+import type { LongFormAiVideoResult } from './utils/aiVideoEngine';
 import { uid } from './utils/time';
 import { TopBar } from './components/TopBar';
 import { PreviewStage } from './components/PreviewStage';
@@ -31,7 +32,7 @@ import { AudioPanel } from './components/panels/AudioPanel';
 import { ExportModal } from './components/modals/ExportModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 
-const STORAGE_API_KEY = 'novacut_ai_api_settings_v1';
+const STORAGE_API_KEY = 'dakken_ai_api_settings_v1';
 
 function loadApiSettings(): ApiSettings {
   try {
@@ -49,7 +50,7 @@ export function App() {
   const [lang, setLang] = useState<LanguageCode>('vi');
   const t = TRANSLATIONS[lang];
 
-  const [projectTitle, setProjectTitle] = useState('Khám phá Việt Nam — NovaCut AI');
+  const [projectTitle, setProjectTitle] = useState('Du Lịch Dakken — Phim AI');
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [activeTab, setActiveTab] = useState<LeftTab>('media');
 
@@ -213,10 +214,15 @@ export function App() {
         const aud = audioElementsRef.current.get(clip.assetId);
         if (aud) {
           if (active && isPlaying && !isMuted) {
-            const targetTime = clip.trimStart + (currentTime - clip.startTime) * clip.speed;
+            const rawTarget = clip.trimStart + (currentTime - clip.startTime) * clip.speed;
+            const targetTime =
+              clip.loop && aud.duration && Number.isFinite(aud.duration) && aud.duration > 0
+                ? rawTarget % aud.duration
+                : rawTarget;
             if (Math.abs(aud.currentTime - targetTime) > 0.28) {
               aud.currentTime = Math.max(0, targetTime);
             }
+            aud.loop = Boolean(clip.loop);
             aud.playbackRate = clip.speed;
             aud.volume = Math.min(1, clip.volume * masterVolume);
             if (aud.paused) {
@@ -596,13 +602,175 @@ export function App() {
     [selectedClipId]
   );
 
+  // Handle 2-5 minute multi-scene AI video generation
+  const handleLongFormGenerated = useCallback(
+    async (
+      result: LongFormAiVideoResult,
+      options: { replaceTimeline: boolean; includeBgm: boolean }
+    ) => {
+      pushHistory();
+      setIsPlaying(false);
+
+      const baseOffset = options.replaceTimeline
+        ? 0
+        : clips
+            .filter((c) => c.trackId === 'track-video')
+            .reduce((max, c) => Math.max(max, c.startTime + c.duration), 0);
+
+      const shiftedVideoClips = result.videoClips.map((c) => ({
+        ...c,
+        startTime: Math.round((c.startTime + baseOffset) * 100) / 100,
+      }));
+      const shiftedSubClips = result.subtitleClips.map((c) => ({
+        ...c,
+        startTime: Math.round((c.startTime + baseOffset) * 100) / 100,
+      }));
+
+      const newAssets: MediaAsset[] = [];
+      const newVoiceClips: TimelineClip[] = [];
+
+      // Synthesize voiceover cadence tracks for each narration cue (without interrupting speech)
+      for (const item of result.narrationItems) {
+        try {
+          const ttsRes = await generateSpeechAudio({
+            text: item.text,
+            lang: 'vi-VN',
+            rate: 1.0,
+            pitch: 1.0,
+            voicePreset: 'nova',
+            apiSettings,
+          });
+          // Cancel immediate preview speech during batch creation so it only speaks on Play
+          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+          }
+          const vAsset: MediaAsset = {
+            id: uid('aitv'),
+            name: item.title,
+            type: 'audio',
+            url: ttsRes.url,
+            duration: Math.min(item.duration, ttsRes.duration),
+            waveform: ttsRes.waveform,
+            sourceTag: 'tts',
+            createdAt: Date.now(),
+          };
+          newAssets.push(vAsset);
+          newVoiceClips.push({
+            id: uid('vclip'),
+            trackId: 'track-voice',
+            type: 'audio',
+            assetId: vAsset.id,
+            name: item.title,
+            startTime: Math.round((item.startTime + baseOffset) * 100) / 100,
+            duration: Math.min(item.duration, ttsRes.duration),
+            trimStart: 0,
+            speed: 1,
+            volume: 1,
+            fadeIn: 0.08,
+            fadeOut: 0.12,
+            transitionIn: 'none',
+            transform: { ...DEFAULT_TRANSFORM },
+            color: { ...DEFAULT_COLOR },
+            waveform: ttsRes.waveform,
+            ttsText: item.text,
+            ttsLang: 'vi-VN',
+          });
+        } catch {
+          // continue cleanly
+        }
+      }
+
+      const extraClips: TimelineClip[] = [];
+
+      // Brand watermark badge spanning full 2-5 minute video
+      if (options.replaceTimeline) {
+        extraClips.push({
+          id: uid('badge'),
+          trackId: 'track-overlay',
+          type: 'sticker',
+          name: 'Nhãn: DAKKEN AI STUDIO',
+          startTime: 0,
+          duration: result.totalDuration,
+          trimStart: 0,
+          speed: 1,
+          volume: 1,
+          fadeIn: 0,
+          fadeOut: 0.5,
+          transitionIn: 'none',
+          transform: { ...DEFAULT_TRANSFORM, x: -34, y: -39, scale: 0.85 },
+          color: { ...DEFAULT_COLOR },
+          stickerData: {
+            badgeText: 'DAKKEN AI STUDIO',
+            badgeBg: '#00D4C8',
+            badgeColor: '#061314',
+            shape: 'pill',
+          },
+        });
+      }
+
+      // Seamless looped BGM covering full 2-5 minute duration
+      if (options.includeBgm) {
+        const synth = generateSynthAudio('cinematic-pad');
+        const bgmAsset: MediaAsset = {
+          id: uid('bgm'),
+          name: `Nhạc nền Dakken (${Math.round(result.totalDuration / 60)}p).wav`,
+          type: 'audio',
+          url: synth.url,
+          duration: synth.duration,
+          waveform: synth.waveform,
+          sourceTag: 'synth-audio',
+          createdAt: Date.now(),
+        };
+        newAssets.push(bgmAsset);
+        extraClips.push({
+          id: uid('bgmclip'),
+          trackId: 'track-audio',
+          type: 'audio',
+          assetId: bgmAsset.id,
+          name: `Nhạc nền xuyên suốt (${Math.floor(result.totalDuration / 60)}:${String(
+            result.totalDuration % 60
+          ).padStart(2, '0')})`,
+          startTime: baseOffset,
+          duration: result.totalDuration,
+          trimStart: 0,
+          speed: 1,
+          volume: 0.58,
+          loop: true,
+          fadeIn: 1.0,
+          fadeOut: 2.0,
+          transitionIn: 'none',
+          transform: { ...DEFAULT_TRANSFORM },
+          color: { ...DEFAULT_COLOR },
+          waveform: synth.waveform,
+        });
+      }
+
+      if (newAssets.length > 0) {
+        setAssets((prev) => [...newAssets, ...prev]);
+      }
+
+      const mergedNewClips = [
+        ...shiftedVideoClips,
+        ...shiftedSubClips,
+        ...newVoiceClips,
+        ...extraClips,
+      ];
+
+      setClips((prev) => (options.replaceTimeline ? mergedNewClips : [...prev, ...mergedNewClips]));
+      setSelectedClipId(shiftedVideoClips[0]?.id || null);
+      setCurrentTime(baseOffset);
+    },
+    [apiSettings, clips, pushHistory]
+  );
+
   // Filter application
   const handleApplyFilterToSelected = useCallback(
     (filter: FilterPreset) => {
       pushHistory();
+      const isMedia = (c: TimelineClip) =>
+        c.type === 'video' || c.type === 'image' || c.type === 'ai-scene';
       const target =
-        clips.find((c) => c.id === selectedClipId && (c.type === 'video' || c.type === 'image')) ||
-        clips.find((c) => c.type === 'video' || c.type === 'image');
+        clips.find((c) => c.id === selectedClipId && isMedia(c)) || clips.find(isMedia);
       if (!target) {
         showToast('Chưa có clip Video hoặc Ảnh trên Timeline');
         return;
@@ -622,7 +790,7 @@ export function App() {
       pushHistory();
       setClips((prev) =>
         prev.map((c) =>
-          c.type === 'video' || c.type === 'image'
+          c.type === 'video' || c.type === 'image' || c.type === 'ai-scene'
             ? { ...c, color: { ...c.color, filter } }
             : c
         )
@@ -646,10 +814,10 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${projectTitle.replace(/\s+/g, '_')}.novacut.json`;
+    a.download = `${projectTitle.replace(/\s+/g, '_')}.dakken.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Đã lưu tệp dự án .novacut.json');
+    showToast('Đã lưu tệp dự án .dakken.json');
   };
 
   const handleLoadJson = async (file: File) => {
@@ -790,10 +958,8 @@ export function App() {
               <AiVideoPanel
                 assets={assets}
                 aspectRatio={aspectRatio}
-                onAssetGenerated={(asset, add) => {
-                  setAssets((prev) => [asset, ...prev]);
-                  if (add) handleAddAssetToTimeline(asset, false);
-                }}
+                apiSettings={apiSettings}
+                onLongFormGenerated={handleLongFormGenerated}
                 onNotify={showToast}
               />
             )}

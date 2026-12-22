@@ -1,99 +1,128 @@
 import React, { useState } from 'react';
-import { Sparkles, Clapperboard, Image as ImageIcon, Loader2 } from 'lucide-react';
-import type { AspectRatio, MediaAsset } from '../../types/editor';
-import { type AiVideoStyle, type CameraMotion, generateAiVideoClip } from '../../utils/aiVideoEngine';
-import { uid } from '../../utils/time';
+import { Sparkles, Clapperboard, Image as ImageIcon, Loader2, Clock, Film } from 'lucide-react';
+import type {
+  AiVideoStyle,
+  ApiSettings,
+  AspectRatio,
+  CameraMotion,
+  MediaAsset,
+} from '../../types/editor';
+import {
+  generateLongFormAiVideo,
+  type AiStoryboardScene,
+  type LongFormAiVideoResult,
+} from '../../utils/aiVideoEngine';
+import { formatTimecode } from '../../utils/time';
 
 interface AiVideoPanelProps {
   assets: MediaAsset[];
   aspectRatio: AspectRatio;
-  onAssetGenerated: (asset: MediaAsset, addToTimeline: boolean) => void;
+  apiSettings: ApiSettings;
+  onLongFormGenerated: (
+    result: LongFormAiVideoResult,
+    options: { replaceTimeline: boolean; includeBgm: boolean }
+  ) => void;
   onNotify: (msg: string) => void;
 }
 
 const STYLES: { id: AiVideoStyle; label: string; desc: string }[] = [
   { id: 'cinematic', label: 'Điện ảnh', desc: 'Khung 2.39:1 & màu phim' },
-  { id: 'cyberpunk', label: 'Cyber Neon', desc: 'Ánh sáng đêm tương lai' },
-  { id: 'anime', label: 'Hoàng hôn Anime', desc: 'Tông ấm rực rỡ' },
-  { id: 'documentary', label: 'Thiên nhiên 4K', desc: 'Xanh ngọc & ánh sáng dịu' },
-  { id: 'product', label: 'Quảng cáo SP', desc: 'Studio sang trọng' },
-  { id: 'dreamscape', label: 'Mơ màng AI', desc: 'Sóng ánh sáng nghệ thuật' },
+  { id: 'documentary', label: 'Du lịch 4K', desc: 'Xanh ngọc & ánh sáng dịu' },
+  { id: 'anime', label: 'Hoàng hôn Vàng', desc: 'Tông ấm rực rỡ' },
+  { id: 'cyberpunk', label: 'Phố Đêm Neon', desc: 'Ánh sáng đêm tương lai' },
+  { id: 'dreamscape', label: 'Mơ màng AI', desc: 'Bầu trời sao & sương sớm' },
+  { id: 'product', label: 'Quảng cáo Tour', desc: 'Sắc nét, hiện đại' },
 ];
 
-const CAMERAS: { id: CameraMotion; label: string }[] = [
-  { id: 'zoom-in', label: 'Zoom tiến vào (Dolly In)' },
-  { id: 'zoom-out', label: 'Zoom lùi ra (Dolly Out)' },
-  { id: 'pan-right', label: 'Lia máy sang phải (Pan)' },
-  { id: 'orbit', label: 'Quay vòng quỹ đạo (Orbit)' },
-  { id: 'handheld', label: 'Cầm tay chân thực (Handheld)' },
+const DURATION_PRESETS: { sec: number; label: string }[] = [
+  { sec: 60, label: '1 phút' },
+  { sec: 120, label: '2 phút' },
+  { sec: 180, label: '3 phút' },
+  { sec: 240, label: '4 phút' },
+  { sec: 300, label: '5 phút' },
 ];
 
 const QUICK_PROMPTS = [
-  'Cảnh hoàng hôn thành phố tương lai phản chiếu trên mặt nước lấp lánh',
-  'Rừng đêm huyền bí với đom đóm phát sáng chuyển động chậm điện ảnh',
-  'Chuyển động camera mượt mà qua bờ biển nhiệt đới nắng sớm',
+  'Khám phá Du Lịch Dakken — hành trình săn mây, hồ nước trong xanh, ẩm thực bản địa và hoàng hôn đại ngàn',
+  'Review du lịch Việt Nam 3 phút từ bình minh Vịnh Hạ Long đến hoàng hôn sông Sài Gòn và phố đêm rực rỡ',
+  'Video giới thiệu tour nghỉ dưỡng cao cấp, cảnh flycam núi rừng hùng vĩ và trải nghiệm văn hóa địa phương',
 ];
+
+function formatMinutesLabel(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  if (m === 0) return `${s} giây`;
+  return s === 0 ? `${m} phút (${sec}s)` : `${m} phút ${s} giây`;
+}
 
 export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
   assets,
   aspectRatio,
-  onAssetGenerated,
+  apiSettings,
+  onLongFormGenerated,
   onNotify,
 }) => {
   const [mode, setMode] = useState<'text-to-video' | 'image-to-video'>('text-to-video');
   const [prompt, setPrompt] = useState(QUICK_PROMPTS[0]);
-  const [style, setStyle] = useState<AiVideoStyle>('cinematic');
-  const [camera, setCamera] = useState<CameraMotion>('zoom-in');
-  const [duration, setDuration] = useState(4);
+  const [style, setStyle] = useState<AiVideoStyle>('documentary');
+  const [cameraMode, setCameraMode] = useState<'auto' | CameraMotion>('auto');
+  const [duration, setDuration] = useState(180); // Default 3 minutes (within 2-5 min!)
   const [selectedRefId, setSelectedRefId] = useState<string>('');
+  const [useLibraryImages, setUseLibraryImages] = useState(true);
+  const [includeSubtitles, setIncludeSubtitles] = useState(true);
+  const [includeNarration, setIncludeNarration] = useState(true);
+  const [includeBgm, setIncludeBgm] = useState(true);
+  const [replaceTimeline, setReplaceTimeline] = useState(true);
+
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [statusText, setStatusText] = useState('');
+  const [lastScenes, setLastScenes] = useState<AiStoryboardScene[]>([]);
 
   const imageAssets = assets.filter((a) => a.type === 'image');
 
   const handleGenerate = async () => {
     if (!prompt.trim() && mode === 'text-to-video') {
-      onNotify('Vui lòng nhập mô tả (prompt) cho video AI');
+      onNotify('Vui lòng nhập chủ đề hoặc kịch bản cho video AI');
       return;
     }
-    const refAsset = mode === 'image-to-video'
-      ? imageAssets.find((a) => a.id === selectedRefId) || imageAssets[0]
-      : undefined;
 
     setGenerating(true);
-    setProgress(2);
+    setProgress(5);
+    setStatusText('Khởi tạo đạo diễn phân cảnh AI...');
+
     try {
-      const result = await generateAiVideoClip({
-        prompt: prompt.trim() || 'Cinematic AI motion shot',
+      const result = await generateLongFormAiVideo({
+        prompt: prompt.trim() || 'Hành trình khám phá Du Lịch Dakken',
         style,
-        camera,
-        duration,
+        cameraMode,
+        totalDuration: duration,
         aspectRatio,
-        referenceImageUrl: refAsset?.url,
-        onProgress: (p) => setProgress(p),
+        useLibraryImages: mode === 'text-to-video' ? useLibraryImages : false,
+        referenceImageId:
+          mode === 'image-to-video' ? selectedRefId || imageAssets[0]?.id : undefined,
+        imageAssets,
+        includeSubtitles,
+        includeNarration,
+        includeBgm,
+        apiSettings,
+        onProgress: (p, text) => {
+          setProgress(p);
+          setStatusText(text);
+        },
       });
 
-      const shortTitle = (prompt.trim() || refAsset?.name || 'AI Scene').slice(0, 26);
-      const newAsset: MediaAsset = {
-        id: uid('aivid'),
-        name: `AI: ${shortTitle}.webm`,
-        type: 'video',
-        url: result.url,
-        thumbnailUrl: result.thumbnailUrl,
-        duration: result.duration,
-        width: result.width,
-        height: result.height,
-        sourceTag: 'ai-video',
-        createdAt: Date.now(),
-      };
-
-      onAssetGenerated(newAsset, true);
-      onNotify('Đã tạo xong Video AI và thêm vào Timeline!');
+      setLastScenes(result.scenes);
+      onLongFormGenerated(result, { replaceTimeline, includeBgm });
+      onNotify(
+        `Đã tạo xong Video AI ${formatMinutesLabel(result.totalDuration)} gồm ${result.scenes.length} phân cảnh!`
+      );
     } catch {
-      onNotify('Không thể tạo video AI trên trình duyệt này');
+      onNotify('Không thể tạo video AI. Vui lòng thử lại.');
     } finally {
       setGenerating(false);
       setProgress(0);
+      setStatusText('');
     }
   };
 
@@ -106,7 +135,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
           style={{ flex: 1 }}
           onClick={() => setMode('text-to-video')}
         >
-          <Sparkles size={13} /> Văn bản → Video
+          <Sparkles size={13} /> Kịch bản → Video
         </button>
         <button
           id="ai-mode-i2v"
@@ -114,13 +143,13 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
           style={{ flex: 1 }}
           onClick={() => setMode('image-to-video')}
         >
-          <ImageIcon size={13} /> Ảnh → Video
+          <ImageIcon size={13} /> Ảnh → Video dài
         </button>
       </div>
 
       {mode === 'image-to-video' && (
         <div className="panel-card">
-          <div className="panel-card-title">Chọn ảnh gốc để làm chuyển động AI</div>
+          <div className="panel-card-title">Chọn ảnh gốc làm trung tâm</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
             {imageAssets.map((img) => {
               const active = (selectedRefId || imageAssets[0]?.id) === img.id;
@@ -150,15 +179,15 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
 
       <div className="field-group">
         <label className="field-label" htmlFor="ai-video-prompt">
-          <span>Mô tả cảnh quay (Prompt)</span>
-          <span className="status-pill ai">AI Engine</span>
+          <span>Chủ đề / Mô tả Video AI</span>
+          <span className="status-pill ai">2–5 Phút</span>
         </label>
         <textarea
           id="ai-video-prompt"
           className="textarea-box"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Mô tả chi tiết khung cảnh, ánh sáng, chuyển động camera..."
+          placeholder="Nhập chủ đề, địa điểm du lịch hoặc kịch bản chi tiết..."
         />
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {QUICK_PROMPTS.map((qp, idx) => (
@@ -168,9 +197,50 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
               style={{ fontSize: 10.5, border: '1px solid rgba(255,255,255,0.08)' }}
               onClick={() => setPrompt(qp)}
             >
-              Gợi ý #{idx + 1}
+              Mẫu #{idx + 1}
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Duration selector: 15s up to 5 minutes (300s) */}
+      <div className="panel-card">
+        <div className="panel-card-title">
+          <span>Thời lượng Video AI (tới 5 phút)</span>
+          <Clock size={13} color="#f59e0b" />
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
+          {DURATION_PRESETS.map((p) => (
+            <button
+              key={p.sec}
+              id={`ai-dur-${p.sec}`}
+              className={`btn btn-sm ${duration === p.sec ? 'btn-amber' : ''}`}
+              style={{ padding: '5px 2px', fontSize: 11 }}
+              onClick={() => setDuration(p.sec)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="field-group" style={{ marginTop: 4 }}>
+          <div className="field-label">
+            <span>Tùy chỉnh thời lượng</span>
+            <span className="field-value" style={{ color: '#f59e0b', fontWeight: 700 }}>
+              {formatMinutesLabel(duration)}
+            </span>
+          </div>
+          <input
+            id="ai-duration-slider"
+            type="range"
+            min={15}
+            max={300}
+            step={15}
+            value={duration}
+            onChange={(e) => setDuration(Number(e.target.value))}
+            className="range-slider"
+          />
         </div>
       </div>
 
@@ -195,37 +265,68 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         <select
           id="ai-camera-select"
           className="select-box"
-          value={camera}
-          onChange={(e) => setCamera(e.target.value as CameraMotion)}
+          value={cameraMode}
+          onChange={(e) => setCameraMode(e.target.value as 'auto' | CameraMotion)}
         >
-          {CAMERAS.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
+          <option value="auto">Đa góc máy tự động (Đổi theo từng cảnh)</option>
+          <option value="zoom-in">Zoom tiến vào (Dolly In)</option>
+          <option value="zoom-out">Zoom lùi ra (Dolly Out)</option>
+          <option value="pan-right">Lia máy sang phải (Pan)</option>
+          <option value="orbit">Quay vòng quỹ đạo (Orbit)</option>
+          <option value="handheld">Cầm tay chân thực (Handheld)</option>
         </select>
       </div>
 
-      <div className="field-group">
-        <div className="field-label">
-          <span>Thời lượng clip</span>
-          <span className="field-value">{duration} giây</span>
-        </div>
-        <input
-          type="range"
-          min={3}
-          max={8}
-          step={1}
-          value={duration}
-          onChange={(e) => setDuration(Number(e.target.value))}
-          className="range-slider"
-        />
+      <div className="panel-card" style={{ gap: 6 }}>
+        <div className="panel-card-title">Tự động hoàn thiện phim</div>
+        {mode === 'text-to-video' && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={useLibraryImages}
+              onChange={(e) => setUseLibraryImages(e.target.checked)}
+            />
+            <span>Xen kẽ ảnh thật từ Thư viện vào phân cảnh</span>
+          </label>
+        )}
+        <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={includeSubtitles}
+            onChange={(e) => setIncludeSubtitles(e.target.checked)}
+          />
+          <span>Tự động tạo phụ đề Karaoke khớp từng cảnh</span>
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={includeNarration}
+            onChange={(e) => setIncludeNarration(e.target.checked)}
+          />
+          <span>Tự động lồng tiếng đọc thuyết minh (AI TTS)</span>
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={includeBgm}
+            onChange={(e) => setIncludeBgm(e.target.checked)}
+          />
+          <span>Tự động chèn nhạc nền xuyên suốt {Math.round(duration / 60 * 10) / 10} phút</span>
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={replaceTimeline}
+            onChange={(e) => setReplaceTimeline(e.target.checked)}
+          />
+          <span>Thay mới Timeline bằng dự án AI này</span>
+        </label>
       </div>
 
       {generating && (
         <div className="panel-card">
           <div className="field-label">
-            <span>Đang dựng khung hình AI...</span>
+            <span>{statusText || 'Đang dựng phân cảnh AI...'}</span>
             <span className="field-value">{progress}%</span>
           </div>
           <div className="progress-track">
@@ -243,18 +344,34 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
       >
         {generating ? (
           <>
-            <Loader2 size={15} className="spin" /> Đang tạo Video AI ({progress}%)
+            <Loader2 size={15} /> Đang dựng Video AI ({progress}%)
           </>
         ) : (
           <>
-            <Clapperboard size={15} /> Tạo Video AI & Thêm vào Timeline
+            <Clapperboard size={15} /> Tạo Video AI ({formatMinutesLabel(duration)})
           </>
         )}
       </button>
 
-      <div style={{ fontSize: 11, color: '#656f82', lineHeight: 1.45 }}>
-        Tích hợp sẵn bộ máy dựng video chuyển động cục bộ (chạy ngay không cần API key) và hỗ trợ kết nối khóa Gemini / Runway trong mục <strong>Cài đặt AI</strong>.
-      </div>
+      {lastScenes.length > 0 && (
+        <div className="panel-card">
+          <div className="panel-card-title">
+            <span>Phân cảnh vừa tạo ({lastScenes.length} cảnh)</span>
+            <Film size={13} color="#00d4c8" />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 190, overflowY: 'auto' }}>
+            {lastScenes.map((sc) => (
+              <div key={sc.index} className="sub-row">
+                <div className="sub-row-meta">
+                  <span>{sc.title}</span>
+                  <span>{formatTimecode(sc.duration)}</span>
+                </div>
+                <div style={{ fontSize: 11, color: '#9ba4b5' }}>{sc.narration}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </>
   );
 };

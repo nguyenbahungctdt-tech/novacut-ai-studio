@@ -1,4 +1,5 @@
 import { type AspectRatio, ASPECT_DIMENSIONS, type ColorAdjustments, type FilterPreset, type MediaAsset, type TimelineClip, type Track } from '../types/editor';
+import { renderAiSceneFrame } from '../utils/aiVideoEngine';
 
 export interface RenderContextData {
   clips: TimelineClip[];
@@ -230,6 +231,38 @@ export function renderFrame(
           ctx.fillStyle = grad;
           ctx.fillRect(0, 0, W, H);
         }
+      }
+    } else if (clip.type === 'ai-scene' && clip.aiSceneData) {
+      const refAssetId = clip.aiSceneData.referenceAssetId || clip.assetId;
+      const refEl = refAssetId ? data.mediaElements.get(refAssetId) : undefined;
+      ctx.save();
+      const centerX = W / 2 + (clip.transform.x / 100) * W + transX;
+      const centerY = H / 2 + (clip.transform.y / 100) * H;
+      ctx.translate(centerX, centerY);
+      ctx.rotate((clip.transform.rotation * Math.PI) / 180);
+      ctx.scale(
+        (clip.transform.flipH ? -1 : 1) * clip.transform.scale * transScale,
+        (clip.transform.flipV ? -1 : 1) * clip.transform.scale * transScale
+      );
+      ctx.translate(-W / 2, -H / 2);
+      ctx.filter = buildFilterString(clip.color);
+      renderAiSceneFrame(ctx, W, H, clip.aiSceneData, localTime, progress, refEl || null);
+      ctx.filter = 'none';
+      ctx.restore();
+
+      if (clip.color.vignette > 0) {
+        const grad = ctx.createRadialGradient(
+          W / 2,
+          H / 2,
+          Math.min(W, H) * 0.3,
+          W / 2,
+          H / 2,
+          Math.max(W, H) * 0.72
+        );
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, `rgba(0,0,0,${(clip.color.vignette / 100) * 0.85})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
       }
     } else if (clip.type === 'sticker' && clip.stickerData) {
       const centerX = W / 2 + (clip.transform.x / 100) * W + transX;

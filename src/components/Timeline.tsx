@@ -160,12 +160,27 @@ export const Timeline: React.FC<TimelineProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
-  // Ruler ticks
-  const majorStep = pxPerSec >= 70 ? 1 : pxPerSec >= 35 ? 2 : 5;
+  // Ruler ticks adaptive for short clips AND 5-minute timelines
+  const majorStep =
+    pxPerSec >= 70
+      ? 1
+      : pxPerSec >= 35
+      ? 2
+      : pxPerSec >= 16
+      ? 5
+      : pxPerSec >= 8
+      ? 15
+      : 30;
   const ticks: number[] = [];
   for (let s = 0; s <= timelineSeconds; s += majorStep) {
     ticks.push(s);
   }
+
+  const handleFitTimeline = () => {
+    const viewW = scrollRef.current?.clientWidth || 900;
+    const ideal = Math.max(3, Math.min(80, Math.floor((viewW - 40) / Math.max(10, totalDuration))));
+    setPxPerSec(ideal);
+  };
 
   return (
     <section className="timeline-panel" aria-label="Timeline chỉnh sửa đa lớp">
@@ -215,15 +230,22 @@ export const Timeline: React.FC<TimelineProps> = ({
             {clips.length} clips
           </span>
           <button
+            className="btn btn-sm"
+            onClick={handleFitTimeline}
+            title="Thu phóng vừa toàn bộ thời lượng video"
+          >
+            Vừa khung
+          </button>
+          <button
             className="btn btn-icon btn-sm"
-            onClick={() => setPxPerSec((z) => Math.max(20, z - 12))}
+            onClick={() => setPxPerSec((z) => Math.max(3, z > 20 ? z - 12 : z - 3))}
             title={t.zoomOut}
           >
             <ZoomOut size={13} />
           </button>
           <input
             type="range"
-            min={20}
+            min={3}
             max={130}
             value={pxPerSec}
             onChange={(e) => setPxPerSec(Number(e.target.value))}
@@ -233,7 +255,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           />
           <button
             className="btn btn-icon btn-sm"
-            onClick={() => setPxPerSec((z) => Math.min(130, z + 12))}
+            onClick={() => setPxPerSec((z) => Math.min(130, z < 20 ? z + 4 : z + 12))}
             title={t.zoomIn}
           >
             <ZoomIn size={13} />
@@ -320,6 +342,8 @@ export const Timeline: React.FC<TimelineProps> = ({
                         ? 'voice'
                         : clip.type === 'sticker'
                         ? 'sticker'
+                        : clip.type === 'ai-scene'
+                        ? 'video'
                         : clip.type;
 
                     return (
