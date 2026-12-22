@@ -74,7 +74,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="topbar-center">
         <button
           id="btn-undo"
-          className="btn btn-icon"
+          className="btn btn-icon hide-mobile"
           disabled={!canUndo}
           onClick={onUndo}
           title={`${t.undo} (Ctrl+Z)`}
@@ -83,7 +83,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
         <button
           id="btn-redo"
-          className="btn btn-icon"
+          className="btn btn-icon hide-mobile"
           disabled={!canRedo}
           onClick={onRedo}
           title={`${t.redo} (Ctrl+Y)`}
@@ -91,7 +91,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Redo2 size={14} />
         </button>
 
-        <div className="tool-divider" />
+        <div className="tool-divider hide-mobile" />
 
         <select
           id="aspect-ratio-select"
@@ -111,19 +111,19 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="topbar-right">
         <button
           id="btn-lang-toggle"
-          className="btn btn-sm"
+          className="btn btn-sm hide-mobile"
           onClick={onToggleLang}
           title="Chuyển ngôn ngữ giao diện VI / EN"
         >
           <Globe size={13} /> {lang.toUpperCase()}
         </button>
 
-        <button className="btn btn-sm" onClick={onSaveJson} title={t.saveProject}>
+        <button className="btn btn-sm hide-mobile" onClick={onSaveJson} title={t.saveProject}>
           <Save size={13} /> {t.saveProject}
         </button>
 
         <button
-          className="btn btn-sm"
+          className="btn btn-sm hide-mobile"
           onClick={() => jsonRef.current?.click()}
           title={t.loadProject}
         >
@@ -147,7 +147,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onOpenSettings}
           title={t.apiSettings}
         >
-          <KeyRound size={13} /> {t.apiSettings}
+          <KeyRound size={13} /> <span className="hide-mobile">{t.apiSettings}</span>
         </button>
 
         <button

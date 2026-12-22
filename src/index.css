@@ -1351,7 +1351,11 @@ button {
 @media (max-width: 900px) {
   :root {
     --topbar-height: 48px;
-    --timeline-height: 224px;
+    --timeline-height: 244px;
+  }
+
+  .hide-mobile {
+    display: none !important;
   }
 
   .studio-shell {
@@ -1362,12 +1366,6 @@ button {
   .topbar {
     padding: 0 10px;
     gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .topbar::-webkit-scrollbar {
-    display: none;
   }
 
   .brand-badge,
@@ -1376,7 +1374,24 @@ button {
   }
 
   .brand-mark {
-    padding-right: 6px;
+    padding-right: 0;
+    border-right: none;
+  }
+
+  .brand-title {
+    white-space: nowrap;
+    font-size: 13px;
+  }
+
+  .select-pill {
+    max-width: 112px;
+    font-size: 11px;
+    padding: 5px 6px;
+  }
+
+  .preview-controls .range-slider,
+  .preview-controls .timecode-total {
+    display: none;
   }
 
   .left-rail {
