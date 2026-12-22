@@ -1,0 +1,152 @@
+name: Build Android APK & iOS IPA (Dakken AI Studio)
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Android (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies & build unified web bundle
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: Build installable Android APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare Android APK output
+        run: |
+          mkdir -p release
+          cp android/app/build/outputs/apk/debug/app-debug.apk release/DakkenAI-Android.apk
+          ls -lh release/DakkenAI-Android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DakkenAI-Android-APK
+          path: release/DakkenAI-Android.apk
+          retention-days: 30
+
+  build-ios:
+    name: Build iOS (.ipa)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies & sync Capacitor iOS
+        run: |
+          npm ci
+          npm run build
+          npx cap sync ios
+
+      - name: Build iOS App bundle (Xcode + SwiftPM)
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package installable .ipa archive
+        run: |
+          mkdir -p release/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/App.app release/Payload/App.app
+          cd release
+          zip -qry DakkenAI-iOS-unsigned.ipa Payload
+          ls -lh DakkenAI-iOS-unsigned.ipa
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DakkenAI-iOS-IPA
+          path: release/DakkenAI-iOS-unsigned.ipa
+          retention-days: 30
+
+  publish-release:
+    name: Publish GitHub Release (APK + IPA)
+    needs: [build-android, build-ios]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: DakkenAI-Android-APK
+          path: release
+
+      - name: Download iOS IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: DakkenAI-iOS-IPA
+          path: release
+
+      - name: Create or update latest-mobile Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="latest-mobile"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+
+          NOTES="## Dakken AI Studio — Bản cài đặt di động đồng nhất (Android & iOS)
+
+          - **Android**: Tải \`DakkenAI-Android.apk\`, mở trực tiếp trên điện thoại Android và chọn **Cài đặt** (bật quyền *Cài đặt ứng dụng không rõ nguồn gốc* nếu được hỏi).
+          - **iOS**: Tải \`DakkenAI-iOS-unsigned.ipa\`, cài lên iPhone/iPad bằng **AltStore**, **SideStore**, **Sideloadly** hoặc **TrollStore** (hoặc ký bằng tài khoản Apple Developer).
+          - **Web**: Đồng nhất 100% giao diện và toàn bộ công cụ với bản web \`dulichdakken.vercel.app\`."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/DakkenAI-Android.apk release/DakkenAI-iOS-unsigned.ipa --clobber
+          else
+            gh release create "$TAG" release/DakkenAI-Android.apk release/DakkenAI-iOS-unsigned.ipa \
+              --title "Dakken AI Studio Mobile ($TAG)" \
+              --notes "$NOTES"
+          fi
