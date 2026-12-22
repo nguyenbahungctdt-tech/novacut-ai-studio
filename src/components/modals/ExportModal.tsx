@@ -3,6 +3,7 @@ import { Download, X, Film, CheckCircle2, Loader2, Subtitles } from 'lucide-reac
 import type { AspectRatio, MediaAsset, TimelineClip, Track } from '../../types/editor';
 import { exportTimelineToWebM } from '../../engine/videoExporter';
 import { exportClipsToSrt, formatTimecode } from '../../utils/time';
+import { saveOrShareBlob, saveOrShareTextFile } from '../../utils/nativeExport';
 
 interface ExportModalProps {
   projectTitle: string;
@@ -31,6 +32,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [renderedUrl, setRenderedUrl] = useState<string | null>(null);
+  const [renderedBlob, setRenderedBlob] = useState<Blob | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const safeFileName = (projectTitle || 'dakken-video')
@@ -44,6 +46,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     if (renderedUrl) {
       URL.revokeObjectURL(renderedUrl);
       setRenderedUrl(null);
+      setRenderedBlob(null);
     }
 
     try {
@@ -61,6 +64,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           onProgress: (pct) => setProgress(pct),
         }
       );
+      setRenderedBlob(blob);
       const url = URL.createObjectURL(blob);
       setRenderedUrl(url);
     } catch (err) {
@@ -70,16 +74,23 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
   };
 
-  const handleDownloadSrt = () => {
+  const handleDownloadVideo = async () => {
+    if (!renderedBlob) return;
+    try {
+      await saveOrShareBlob(renderedBlob, `${safeFileName}.webm`, projectTitle);
+    } catch {
+      setErrorMsg('Không thể lưu tệp video trên thiết bị');
+    }
+  };
+
+  const handleDownloadSrt = async () => {
     const srt = exportClipsToSrt(clips);
     if (!srt) return;
-    const blob = new Blob([srt], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${safeFileName}.srt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      await saveOrShareTextFile(srt, `${safeFileName}.srt`);
+    } catch {
+      setErrorMsg('Không thể lưu tệp phụ đề .SRT');
+    }
   };
 
   return (
@@ -181,14 +192,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 controls
                 style={{ width: '100%', maxHeight: 220, borderRadius: 6, background: '#000' }}
               />
-              <a
-                href={renderedUrl}
-                download={`${safeFileName}.webm`}
+              <button
+                type="button"
+                onClick={handleDownloadVideo}
                 className="btn btn-primary btn-full"
-                style={{ textDecoration: 'none' }}
               >
-                <Download size={14} /> Tải xuống {safeFileName}.webm
-              </a>
+                <Download size={14} /> Lưu / Chia sẻ {safeFileName}.webm
+              </button>
             </div>
           )}
         </div>

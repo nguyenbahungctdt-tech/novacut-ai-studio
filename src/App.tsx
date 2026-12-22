@@ -7,8 +7,10 @@ import {
   Languages,
   Layers,
   Sliders,
+  SlidersHorizontal,
   Music,
   CheckCircle2,
+  X,
 } from 'lucide-react';
 import { type ApiSettings, type AspectRatio, DEFAULT_COLOR, DEFAULT_TRANSFORM, type FilterPreset, type LanguageCode, type LeftTab, type MediaAsset, type ProjectSnapshot, type StickerClipData, type TextAnimation, type TimelineClip, type Track } from './types/editor';
 import { TRANSLATIONS } from './i18n/translations';
@@ -16,6 +18,7 @@ import { createStarterProject, INITIAL_TRACKS } from './utils/sampleProject';
 import { extractWaveformFromBlob, generateSynthAudio } from './utils/audioSynth';
 import { generateSpeechAudio, speakBrowserPreview } from './utils/ttsEngine';
 import type { LongFormAiVideoResult } from './utils/aiVideoEngine';
+import { initNativeMobileShell, saveOrShareTextFile } from './utils/nativeExport';
 import { uid } from './utils/time';
 import { TopBar } from './components/TopBar';
 import { PreviewStage } from './components/PreviewStage';
@@ -72,8 +75,13 @@ export function App() {
   const [apiSettings, setApiSettings] = useState<ApiSettings>(loadApiSettings);
   const [showSettings, setShowSettings] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const [mobileSheet, setMobileSheet] = useState<'none' | 'tool' | 'inspector'>('none');
   const [toast, setToast] = useState<string | null>(null);
   const [mediaVersion, setMediaVersion] = useState(0);
+
+  useEffect(() => {
+    void initNativeMobileShell();
+  }, []);
 
   // Loaded media DOM elements cache for Canvas rendering & Audio playback
   const mediaElementsRef = useRef<Map<string, HTMLVideoElement | HTMLImageElement>>(new Map());
@@ -801,7 +809,7 @@ export function App() {
   );
 
   // Save / Load Project JSON
-  const handleSaveJson = () => {
+  const handleSaveJson = async () => {
     const payload = {
       version: 1,
       projectTitle,
@@ -810,14 +818,16 @@ export function App() {
       clips,
       savedAt: new Date().toISOString(),
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${projectTitle.replace(/\s+/g, '_')}.dakken.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Đã lưu tệp dự án .dakken.json');
+    try {
+      await saveOrShareTextFile(
+        JSON.stringify(payload, null, 2),
+        `${projectTitle.replace(/\s+/g, '_')}.dakken.json`,
+        'application/json'
+      );
+      showToast('Đã lưu tệp dự án .dakken.json');
+    } catch {
+      showToast('Không thể lưu tệp dự án');
+    }
   };
 
   const handleLoadJson = async (file: File) => {
@@ -938,13 +948,26 @@ export function App() {
           ))}
         </nav>
 
-        {/* Left Tool Drawer */}
-        <aside className="left-drawer">
+        {/* Left Tool Drawer (side panel on desktop, slide-up sheet on mobile) */}
+        {mobileSheet !== 'none' && (
+          <div
+            className="mobile-sheet-backdrop"
+            onClick={() => setMobileSheet('none')}
+          />
+        )}
+        <aside className={`left-drawer ${mobileSheet === 'tool' ? 'mobile-open' : ''}`}>
           <div className="drawer-header">
             <h2 className="drawer-title">
               {activeNav.icon}
               <span>{activeNav.label}</span>
             </h2>
+            <button
+              className="btn btn-icon btn-ghost mobile-sheet-close"
+              onClick={() => setMobileSheet('none')}
+              aria-label="Đóng bảng công cụ"
+            >
+              <X size={16} />
+            </button>
           </div>
           <div className="drawer-body">
             {activeTab === 'media' && (
@@ -959,7 +982,10 @@ export function App() {
                 assets={assets}
                 aspectRatio={aspectRatio}
                 apiSettings={apiSettings}
-                onLongFormGenerated={handleLongFormGenerated}
+                onLongFormGenerated={(res, opts) => {
+                  void handleLongFormGenerated(res, opts);
+                  setMobileSheet('none');
+                }}
                 onNotify={showToast}
               />
             )}
@@ -1045,13 +1071,22 @@ export function App() {
           onDragSelectedClip={handleDragSelectedClip}
         />
 
-        {/* Right Properties Inspector */}
-        <InspectorPanel
-          clip={selectedClip}
-          onUpdateClip={handleUpdateClip}
-          onDeleteClip={handleDeleteClip}
-          t={t}
-        />
+        {/* Right Properties Inspector (side panel on desktop, slide-up sheet on mobile) */}
+        <div className={`inspector-shell ${mobileSheet === 'inspector' ? 'mobile-open' : ''}`}>
+          <button
+            className="btn btn-icon btn-ghost mobile-sheet-close mobile-inspector-close"
+            onClick={() => setMobileSheet('none')}
+            aria-label="Đóng thuộc tính"
+          >
+            <X size={16} />
+          </button>
+          <InspectorPanel
+            clip={selectedClip}
+            onUpdateClip={handleUpdateClip}
+            onDeleteClip={handleDeleteClip}
+            t={t}
+          />
+        </div>
       </main>
 
       {/* Bottom Multi-Track Timeline */}
@@ -1074,6 +1109,38 @@ export function App() {
         onToggleTrackFlag={handleToggleTrackFlag}
         t={t}
       />
+
+      {/* Unified Mobile Bottom Tool Bar (Android / iOS / Small Screens <= 900px) */}
+      <nav className="mobile-bottom-bar" aria-label="Thanh công cụ di động">
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            className={`mobile-bar-btn ${
+              mobileSheet === 'tool' && activeTab === item.id ? 'active' : ''
+            } ${item.ai ? 'ai-highlight' : ''}`}
+            onClick={() => {
+              if (mobileSheet === 'tool' && activeTab === item.id) {
+                setMobileSheet('none');
+              } else {
+                setActiveTab(item.id);
+                setMobileSheet('tool');
+              }
+            }}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
+        <button
+          className={`mobile-bar-btn ${mobileSheet === 'inspector' ? 'active' : ''}`}
+          onClick={() =>
+            setMobileSheet((prev) => (prev === 'inspector' ? 'none' : 'inspector'))
+          }
+        >
+          <SlidersHorizontal size={18} />
+          <span>{t.inspectorTitle}</span>
+        </button>
+      </nav>
 
       {/* Modals */}
       {showSettings && (

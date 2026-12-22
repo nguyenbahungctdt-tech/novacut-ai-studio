@@ -1,44 +1,39 @@
-# Dakken AI Studio — Du Lịch Dakken (`dulichdakken.vercel.app`)
+# Dakken AI Studio — Web, Android & iOS (`dulichdakken.vercel.app`)
 
-**Dakken AI Studio** là ứng dụng chỉnh sửa & tạo video AI trực tuyến chuyên nghiệp theo phong cách **CapCut Desktop**, hỗ trợ tạo **Video AI dài từ 2–5 phút (120–300 giây)** với hệ thống tự động phân cảnh điện ảnh, phụ đề Karaoke, đọc văn bản AI (TTS), thu âm lồng tiếng, dịch video đa ngôn ngữ và xuất video trực tiếp trên trình duyệt.
+**Dakken AI Studio** là ứng dụng chỉnh sửa & tạo video AI chuyên nghiệp theo phong cách **CapCut** với **một mã nguồn duy nhất đồng nhất 100%** về giao diện, bố cục, màu sắc và toàn bộ công cụ trên cả **Web (`dulichdakken.vercel.app`)**, **Android (`.apk`)** và **iOS (`.ipa`)** thông qua **Capacitor + GitHub Actions**.
 
-## Triển khai lên `dulichdakken.vercel.app` (1 cú nhấp)
+## 1. Triển khai Web lên `dulichdakken.vercel.app` (1 cú nhấp)
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnguyenbahungctdt-tech%2Fnovacut-ai-studio&project-name=dulichdakken&repository-name=dulichdakken)
 
-Hoặc triển khai bằng Vercel CLI:
+## 2. Tải & Cài đặt App Android (`.apk`) và iOS (`.ipa`) tự động build trên GitHub
+
+Mỗi khi có commit mới hoặc khi bạn bấm **Run workflow** trong tab **Actions → Build Android APK & iOS IPA (Dakken AI Studio)** trên GitHub:
+
+1. **Android (`DakkenAI-Android.apk`)**:
+   - Build tự động bằng Gradle trên `ubuntu-latest` (Java 21 + Android SDK).
+   - Tải từ mục **Actions → Artifacts (`DakkenAI-Android-APK`)** hoặc trang **Releases (`latest-mobile`)**.
+   - Mở file `.apk` trên điện thoại Android → cho phép cài đặt ứng dụng ngoài CH Play → cài đặt và dùng ngay.
+2. **iOS (`DakkenAI-iOS-unsigned.ipa`)**:
+   - Build tự động bằng Xcode + Swift Package Manager trên `macos-latest`.
+   - Tải từ mục **Actions → Artifacts (`DakkenAI-iOS-IPA`)** hoặc trang **Releases (`latest-mobile`)**.
+   - Cài vào iPhone/iPad bằng **Sideloadly**, **AltStore**, **SideStore**, hoặc **TrollStore** (hoặc ký trực tiếp bằng Apple Developer Certificate để đưa lên TestFlight/App Store).
+3. **Cài nhanh dạng PWA (không cần cáp/máy tính)**:
+   - Mở `https://dulichdakken.vercel.app` trên Safari (iOS) hoặc Chrome (Android) → chọn **Chia sẻ → Thêm vào Màn hình chính (Add to Home Screen)**.
+
+## 3. Tính năng đồng nhất trên Web, Android & iOS
+
+- **Tạo Video AI dài 2–5 phút (120–300 giây)**: Chọn nhanh 1–5 phút, tự động phân 6–15 phân cảnh điện ảnh, góc máy đa dạng, phụ đề Karaoke, giọng đọc thuyết minh AI (TTS) và nhạc nền lặp xuyên suốt.
+- **Timeline đa lớp chuẩn CapCut (5 track)**: Phụ đề (`T`), Ảnh & PiP (`PiP`), Video chính (`V1`), Lồng tiếng (`MIC`), Nhạc nền (`BGM`), hỗ trợ chạm/kéo mượt trên điện thoại.
+- **Đọc văn bản AI (TTS) & Thu âm Lồng tiếng trực tiếp**: 8 ngôn ngữ + thu âm Micro đồng bộ phát video.
+- **Chữ, Phụ đề tự động (Auto-Sub) & Nhập/Xuất `.SRT`**.
+- **Dịch Video & Lồng tiếng tự động (AI Translate + Auto-Dub)**.
+- **Ảnh phủ (PiP), Nhãn dán, 9 Bộ lọc màu điện ảnh & Xuất Video `.webm`** (tự động mở bảng Chia sẻ/Lưu tệp gốc trên Android & iOS thông qua `@capacitor/filesystem` + `@capacitor/share`).
+
+## 4. Lệnh phát triển & đồng bộ Mobile cục bộ
 
 ```bash
 npm install
-npx vercel --prod --name dulichdakken
-```
-
-## Tính năng nổi bật
-
-- **Tạo Video AI dài 2–5 phút (120–300 giây)**:
-  - Hỗ trợ tùy chọn nhanh **1 phút, 2 phút, 3 phút, 4 phút, 5 phút** hoặc thanh trượt tùy chỉnh từ `15s` đến `300s`.
-  - Tự động chia kịch bản thành **6–15 phân cảnh điện ảnh** với góc máy đa dạng (Zoom In/Out, Pan, Orbit, Handheld), hiệu ứng chuyển cảnh mượt, tùy chọn xen kẽ ảnh từ Thư viện, tự động gắn phụ đề Karaoke, giọng đọc lồng tiếng AI (TTS) và nhạc nền lặp liền mạch xuyên suốt 2–5 phút.
-- **Timeline đa lớp chuẩn CapCut**:
-  - 5 track độc lập: Phụ đề (`T`), Ảnh & PiP (`PiP`), Video chính (`V1`), Lồng tiếng (`MIC`), Nhạc nền (`BGM`).
-  - Hút khớp từ tính (Snap), nút **Vừa khung** cho video dài tới 5 phút, cắt tỉa 2 đầu, tách clip (`S`), nhân bản (`Ctrl+D`), hoàn tác/làm lại (`Ctrl+Z`/`Ctrl+Y`).
-- **Đọc văn bản AI (TTS) & Thu âm Lồng tiếng trực tiếp**:
-  - Hỗ trợ 8 ngôn ngữ (Tiếng Việt, Anh, Nhật, Hàn, Trung, Pháp, Tây Ban Nha, Thái), chỉnh tốc độ/cao độ giọng và thu âm Micro đồng bộ theo video.
-- **Chữ, Phụ đề tự động (Auto-Sub) & Nhập/Xuất `.SRT`**:
-  - Phụ đề Karaoke nổi bật từng từ, tự động chia kịch bản, nói qua Micro tạo phụ đề, nhập/xuất tệp `.SRT`/`.VTT`.
-- **Dịch Video & Lồng tiếng tự động (AI Translate + Auto-Dub)**:
-  - Dịch toàn bộ phụ đề sang 8 ngôn ngữ trong 1 cú nhấp, tùy chọn phụ đề song ngữ và tự động tạo giọng đọc bản dịch.
-- **Ảnh phủ (PiP), Nhãn dán, Bộ lọc màu & Xuất Video `.webm`**:
-  - 9 bộ lọc màu điện ảnh, chỉnh sáng/tương phản/bão hòa/mờ/tối góc, hiệu ứng Ken Burns, xuất video WebM (720p/1080p, 24/30/60fps) kèm trộn toàn bộ âm thanh đa track.
-
-## Chạy cục bộ
-
-```bash
-npm install
-npm run dev
-```
-
-Build production:
-
-```bash
-npm run build
+npm run dev          # Chạy bản Web
+npm run cap:sync     # Build & đồng bộ cả Android và iOS
 ```

@@ -1316,10 +1316,207 @@ button {
   border-color: var(--accent-cyan);
 }
 
-/* Responsive tweaks for smaller viewports */
+/* Desktop inspector wrapper (transparent layout passthrough) */
+.inspector-shell {
+  display: flex;
+  flex-shrink: 0;
+  min-height: 0;
+  position: relative;
+}
+
+.mobile-bottom-bar,
+.mobile-sheet-backdrop,
+.mobile-sheet-close {
+  display: none;
+}
+
+/* Touch ergonomics for Canvas drag & Timeline scrubbing on Android/iOS */
+.preview-canvas,
+.timeline-ruler,
+.playhead-head,
+.timeline-clip,
+.clip-handle {
+  touch-action: none;
+}
+
+/* Responsive tweaks for smaller desktop/tablet viewports */
 @media (max-width: 1180px) {
   :root {
     --drawer-width: 268px;
     --inspector-width: 256px;
+  }
+}
+
+/* Unified Mobile CapCut Layout for Android, iOS & Narrow Viewports (<= 900px) */
+@media (max-width: 900px) {
+  :root {
+    --topbar-height: 48px;
+    --timeline-height: 224px;
+  }
+
+  .studio-shell {
+    height: 100dvh;
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .topbar {
+    padding: 0 10px;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .topbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .brand-badge,
+  .project-title-input {
+    display: none;
+  }
+
+  .brand-mark {
+    padding-right: 6px;
+  }
+
+  .left-rail {
+    display: none;
+  }
+
+  .left-drawer,
+  .inspector-shell {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+    width: 100% !important;
+    max-height: 58dvh;
+    height: 54dvh;
+    z-index: 60;
+    border-right: none;
+    border-left: none;
+    border-top: 1px solid var(--border-strong);
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.7);
+    transform: translateY(120%);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+    background: var(--bg-panel);
+  }
+
+  .left-drawer.mobile-open,
+  .inspector-shell.mobile-open {
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+
+  .inspector-shell .inspector-panel {
+    width: 100%;
+    border-left: none;
+    border-radius: 14px 14px 0 0;
+  }
+
+  .mobile-sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 7, 10, 0.55);
+    z-index: 55;
+  }
+
+  .mobile-sheet-close {
+    display: inline-flex;
+  }
+
+  .mobile-inspector-close {
+    position: absolute;
+    top: 8px;
+    right: 44px;
+    z-index: 65;
+  }
+
+  .preview-canvas-wrap {
+    padding: 8px;
+  }
+
+  .preview-controls {
+    height: 42px;
+    padding: 0 10px;
+  }
+
+  .track-headers {
+    width: 104px;
+  }
+
+  .track-header-row {
+    height: 34px;
+    padding: 0 6px;
+  }
+
+  .track-header-label {
+    font-size: 10px;
+    gap: 4px;
+  }
+
+  .track-actions {
+    display: none;
+  }
+
+  .track-lane {
+    height: 34px;
+  }
+
+  .timeline-clip {
+    top: 3px;
+    height: 28px;
+  }
+
+  .timeline-toolbar {
+    height: 36px;
+    padding: 0 8px;
+    overflow-x: auto;
+  }
+
+  .mobile-bottom-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg-panel);
+    border-top: 1px solid var(--border-subtle);
+    overflow-x: auto;
+    flex-shrink: 0;
+    z-index: 70;
+    scrollbar-width: none;
+  }
+
+  .mobile-bottom-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mobile-bar-btn {
+    min-width: 62px;
+    height: 50px;
+    padding: 5px 6px;
+    border-radius: var(--radius-md);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+
+  .mobile-bar-btn.active {
+    background: var(--accent-cyan-soft);
+    color: var(--accent-cyan);
+  }
+
+  .mobile-bar-btn.ai-highlight.active {
+    background: var(--accent-amber-soft);
+    color: var(--accent-amber);
   }
 }

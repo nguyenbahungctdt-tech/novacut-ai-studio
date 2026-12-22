@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Type, Subtitles, Upload, Download, Mic, Square, Wand2 } from 'lucide-react';
 import type { TextAnimation, TimelineClip } from '../../types/editor';
 import { exportClipsToSrt, formatTimecode, parseSrtContent } from '../../utils/time';
+import { saveOrShareTextFile } from '../../utils/nativeExport';
 
 interface TextSubPanelProps {
   clips: TimelineClip[];
@@ -229,20 +230,18 @@ export const TextSubPanel: React.FC<TextSubPanelProps> = ({
     onNotify(`Đã nhập ${cues.length} dòng phụ đề từ ${file.name}`);
   };
 
-  const handleExportSrt = () => {
+  const handleExportSrt = async () => {
     const srt = exportClipsToSrt(clips);
     if (!srt) {
       onNotify('Chưa có phụ đề nào trên Timeline để xuất');
       return;
     }
-    const blob = new Blob([srt], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'dakken-subtitles.srt';
-    a.click();
-    URL.revokeObjectURL(url);
-    onNotify('Đã tải xuống tệp phụ đề .SRT!');
+    try {
+      await saveOrShareTextFile(srt, 'dakken-subtitles.srt');
+      onNotify('Đã lưu tệp phụ đề .SRT!');
+    } catch {
+      onNotify('Không thể xuất tệp phụ đề .SRT');
+    }
   };
 
   return (
