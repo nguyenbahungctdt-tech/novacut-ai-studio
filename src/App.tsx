@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FolderKanban,
+  Flame,
   Sparkles,
   Type,
   Mic,
@@ -18,6 +19,9 @@ import { createStarterProject, INITIAL_TRACKS } from './utils/sampleProject';
 import { extractWaveformFromBlob, generateSynthAudio } from './utils/audioSynth';
 import { generateSpeechAudio, speakBrowserPreview } from './utils/ttsEngine';
 import type { LongFormAiVideoResult } from './utils/aiVideoEngine';
+import type { CapCutTemplate } from './utils/capcutTemplates';
+import type { UrlVideoDubResult } from './utils/urlVideoDubber';
+import { getVoiceById } from './utils/voiceCast';
 import { initNativeMobileShell, saveOrShareTextFile } from './utils/nativeExport';
 import { uid } from './utils/time';
 import { TopBar } from './components/TopBar';
@@ -25,6 +29,7 @@ import { PreviewStage } from './components/PreviewStage';
 import { InspectorPanel } from './components/InspectorPanel';
 import { Timeline } from './components/Timeline';
 import { MediaPanel } from './components/panels/MediaPanel';
+import { TemplatesPanel } from './components/panels/TemplatesPanel';
 import { AiVideoPanel } from './components/panels/AiVideoPanel';
 import { TextSubPanel } from './components/panels/TextSubPanel';
 import { VoiceTtsPanel } from './components/panels/VoiceTtsPanel';
@@ -190,25 +195,45 @@ export function App() {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, totalDuration]);
 
-  // Sync HTMLVideoElement & HTMLAudioElement + Web Speech TTS with playhead
+  // Sync HTMLVideoElement & HTMLAudioElement + Audio Ducking + Distinct Character Web Speech TTS
   useEffect(() => {
     const mutedTrackIds = new Set(tracks.filter((tr) => tr.muted).map((tr) => tr.id));
+    const voiceTrackSpeaking = clips.some(
+      (c) =>
+        c.trackId === 'track-voice' &&
+        !c.muted &&
+        !mutedTrackIds.has(c.trackId) &&
+        currentTime >= c.startTime &&
+        currentTime < c.startTime + c.duration
+    );
 
     clips.forEach((clip) => {
       const active =
         currentTime >= clip.startTime && currentTime < clip.startTime + clip.duration;
       const isMuted = clip.muted || mutedTrackIds.has(clip.trackId) || masterVolume === 0;
 
-      if (clip.type === 'video' && clip.assetId) {
-        const el = mediaElementsRef.current.get(clip.assetId);
+      const videoAssetId =
+        clip.type === 'video'
+          ? clip.assetId
+          : clip.type === 'ai-scene' && clip.aiSceneData?.referenceMediaType === 'video'
+          ? clip.aiSceneData.referenceAssetId || clip.assetId
+          : undefined;
+
+      if (videoAssetId) {
+        const el = mediaElementsRef.current.get(videoAssetId);
         if (el instanceof HTMLVideoElement) {
           if (active) {
-            const targetTime = clip.trimStart + (currentTime - clip.startTime) * clip.speed;
+            const rawTime = clip.trimStart + (currentTime - clip.startTime) * clip.speed;
+            const targetTime =
+              el.duration && Number.isFinite(el.duration) && el.duration > 0
+                ? rawTime % el.duration
+                : rawTime;
             if (Math.abs(el.currentTime - targetTime) > 0.25) {
-              el.currentTime = Math.min(el.duration || targetTime, Math.max(0, targetTime));
+              el.currentTime = Math.max(0, targetTime);
             }
             el.playbackRate = clip.speed;
-            el.volume = isMuted ? 0 : Math.min(1, clip.volume * masterVolume);
+            const duckMul = voiceTrackSpeaking ? 0.22 : 1;
+            el.volume = isMuted ? 0 : Math.min(1, clip.volume * masterVolume * duckMul);
             if (isPlaying && el.paused) {
               el.play().catch(() => {});
             } else if (!isPlaying && !el.paused) {
@@ -232,14 +257,22 @@ export function App() {
             }
             aud.loop = Boolean(clip.loop);
             aud.playbackRate = clip.speed;
-            aud.volume = Math.min(1, clip.volume * masterVolume);
+            // Pro Audio Ducking: automatically soften BGM to 35% while a voiceover character is speaking
+            const duckMul = clip.trackId === 'track-audio' && voiceTrackSpeaking ? 0.35 : 1;
+            aud.volume = Math.min(1, clip.volume * masterVolume * duckMul);
             if (aud.paused) {
               aud.play().catch(() => {});
             }
-            // Trigger native Web Speech TTS cue once when entering a TTS voice clip
+            // Trigger native Web Speech TTS cue with THIS character's unique voiceId, pitch & rate!
             if (clip.ttsText && !spokenTtsRef.current.has(clip.id)) {
               spokenTtsRef.current.add(clip.id);
-              speakBrowserPreview(clip.ttsText, clip.ttsLang || 'vi-VN', clip.speed, 1.0);
+              speakBrowserPreview(
+                clip.ttsText,
+                clip.ttsLang || 'vi-VN',
+                (clip.ttsRate || 1.0) * clip.speed,
+                clip.ttsPitch || 1.0,
+                clip.ttsVoiceId
+              );
             }
           } else if (!aud.paused) {
             aud.pause();
@@ -430,7 +463,14 @@ export function App() {
     (
       asset: MediaAsset,
       startTime: number,
-      meta?: { ttsText?: string; ttsLang?: string }
+      meta?: {
+        ttsText?: string;
+        ttsLang?: string;
+        ttsVoiceId?: string;
+        ttsPitch?: number;
+        ttsRate?: number;
+        speakerName?: string;
+      }
     ) => {
       pushHistory();
       setAssets((prev) => [asset, ...prev]);
@@ -453,6 +493,10 @@ export function App() {
         waveform: asset.waveform,
         ttsText: meta?.ttsText,
         ttsLang: meta?.ttsLang,
+        ttsVoiceId: meta?.ttsVoiceId,
+        ttsPitch: meta?.ttsPitch,
+        ttsRate: meta?.ttsRate,
+        speakerName: meta?.speakerName,
       };
       setClips((prev) => [...prev, clip]);
       setSelectedClipId(clip.id);
@@ -637,21 +681,19 @@ export function App() {
       const newAssets: MediaAsset[] = [];
       const newVoiceClips: TimelineClip[] = [];
 
-      // Synthesize voiceover cadence tracks for each narration cue (without interrupting speech)
+      // Synthesize DISTINCT character voice tracks for each scene!
       for (const item of result.narrationItems) {
         try {
+          const char = getVoiceById(item.voiceId);
           const ttsRes = await generateSpeechAudio({
             text: item.text,
-            lang: 'vi-VN',
-            rate: 1.0,
-            pitch: 1.0,
-            voicePreset: 'nova',
+            lang: char.lang,
+            rate: char.rate,
+            pitch: char.pitch,
+            voiceId: char.id,
             apiSettings,
+            previewImmediately: false,
           });
-          // Cancel immediate preview speech during batch creation so it only speaks on Play
-          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
-          }
           const vAsset: MediaAsset = {
             id: uid('aitv'),
             name: item.title,
@@ -681,7 +723,11 @@ export function App() {
             color: { ...DEFAULT_COLOR },
             waveform: ttsRes.waveform,
             ttsText: item.text,
-            ttsLang: 'vi-VN',
+            ttsLang: char.lang,
+            ttsVoiceId: char.id,
+            ttsPitch: char.pitch,
+            ttsRate: char.rate,
+            speakerName: char.name,
           });
         } catch {
           // continue cleanly
@@ -736,7 +782,7 @@ export function App() {
           type: 'audio',
           assetId: bgmAsset.id,
           name: `Nhạc nền xuyên suốt (${Math.floor(result.totalDuration / 60)}:${String(
-            result.totalDuration % 60
+            Math.round(result.totalDuration) % 60
           ).padStart(2, '0')})`,
           startTime: baseOffset,
           duration: result.totalDuration,
@@ -769,6 +815,278 @@ export function App() {
       setCurrentTime(baseOffset);
     },
     [apiSettings, clips, pushHistory]
+  );
+
+  // Apply one of the 50 CapCut Trending Templates onto the Timeline
+  const handleApplyCapCutTemplate = useCallback(
+    (tpl: CapCutTemplate, keepExistingMedia: boolean) => {
+      pushHistory();
+      setIsPlaying(false);
+      setAspectRatio(tpl.aspectRatio);
+      setProjectTitle(`${tpl.name} — Dakken AI`);
+
+      const mediaSource = assets.filter((a) => a.type === 'video' || a.type === 'image');
+      const existingVisuals = clips.filter(
+        (c) => c.trackId === 'track-video' && (c.type === 'video' || c.type === 'image' || c.type === 'ai-scene')
+      );
+
+      let nextVideoClips: TimelineClip[] = [];
+      let totalDur = tpl.duration;
+
+      if (keepExistingMedia && existingVisuals.length > 0) {
+        let cursor = 0;
+        const perDur = Math.max(2.5, Math.round((tpl.duration / existingVisuals.length) * 10) / 10);
+        nextVideoClips = existingVisuals.map((c, idx) => {
+          const updated: TimelineClip = {
+            ...c,
+            startTime: Math.round(cursor * 100) / 100,
+            duration: perDur,
+            transitionIn: idx === 0 ? 'none' : tpl.transition,
+            motion: c.type === 'image' ? tpl.motion : c.motion,
+            color: { ...c.color, filter: tpl.filter, vignette: 18 },
+          };
+          cursor += perDur;
+          return updated;
+        });
+        totalDur = Math.round(cursor * 100) / 100;
+      } else {
+        const slotCount = Math.max(3, tpl.captionLines.length);
+        const perDur = Math.round((tpl.duration / slotCount) * 10) / 10;
+        let cursor = 0;
+        for (let i = 0; i < slotCount; i++) {
+          const asset = mediaSource[i % Math.max(1, mediaSource.length)];
+          nextVideoClips.push({
+            id: uid('tplv'),
+            trackId: 'track-video',
+            type: asset?.type === 'video' ? 'video' : 'image',
+            assetId: asset?.id,
+            name: `${tpl.code} Cảnh ${i + 1}`,
+            startTime: Math.round(cursor * 100) / 100,
+            duration: perDur,
+            trimStart: 0,
+            speed: 1,
+            volume: 1,
+            fadeIn: i === 0 ? 0 : 0.15,
+            fadeOut: 0.2,
+            transitionIn: i === 0 ? 'none' : tpl.transition,
+            motion: tpl.motion,
+            transform: { ...DEFAULT_TRANSFORM },
+            color: { ...DEFAULT_COLOR, filter: tpl.filter, vignette: 20 },
+            thumbnailUrl: asset?.thumbnailUrl,
+          });
+          cursor += perDur;
+        }
+        totalDur = Math.round(cursor * 100) / 100;
+      }
+
+      // Template captions
+      const capPer = Math.max(2.4, totalDur / Math.max(1, tpl.captionLines.length));
+      const subClips: TimelineClip[] = tpl.captionLines.map((line, i) => ({
+        id: uid('tplsub'),
+        trackId: 'track-sub',
+        type: 'text',
+        name: `Sub ${i + 1}: ${line.slice(0, 20)}`,
+        startTime: Math.round((i * capPer + 0.1) * 100) / 100,
+        duration: Math.max(2.0, capPer - 0.35),
+        trimStart: 0,
+        speed: 1,
+        volume: 1,
+        fadeIn: 0.15,
+        fadeOut: 0.15,
+        transitionIn: 'none',
+        transform: { ...DEFAULT_TRANSFORM, y: 32 },
+        color: { ...DEFAULT_COLOR },
+        textData: {
+          text: line,
+          lang: 'vi',
+          fontFamily: 'Plus Jakarta Sans',
+          fontSize: 34,
+          fontWeight: 800,
+          color: tpl.textColor,
+          strokeColor: '#000000',
+          strokeWidth: 4,
+          bgColor: '#090D12',
+          bgOpacity: 0.68,
+          align: 'center',
+          animation: tpl.textAnimation,
+          highlightColor: tpl.highlightColor,
+          isSubtitle: true,
+        },
+      }));
+
+      // Template trendy badge
+      const badgeClip: TimelineClip = {
+        id: uid('tplbadge'),
+        trackId: 'track-overlay',
+        type: 'sticker',
+        name: `Nhãn: ${tpl.badgeText}`,
+        startTime: 0,
+        duration: totalDur,
+        trimStart: 0,
+        speed: 1,
+        volume: 1,
+        fadeIn: 0,
+        fadeOut: 0.3,
+        transitionIn: 'none',
+        transform: { ...DEFAULT_TRANSFORM, x: -30, y: -38, scale: 0.85 },
+        color: { ...DEFAULT_COLOR },
+        stickerData: {
+          badgeText: tpl.badgeText,
+          badgeBg: tpl.badgeBg,
+          badgeColor: '#061314',
+          shape: 'pill',
+        },
+      };
+
+      // Template BGM
+      const synth = generateSynthAudio(tpl.bgm);
+      const bgmAsset: MediaAsset = {
+        id: uid('tplbgm'),
+        name: `Nhạc mẫu: ${tpl.name}.wav`,
+        type: 'audio',
+        url: synth.url,
+        duration: synth.duration,
+        waveform: synth.waveform,
+        sourceTag: 'synth-audio',
+        createdAt: Date.now(),
+      };
+      setAssets((prev) => [bgmAsset, ...prev]);
+
+      const bgmClip: TimelineClip = {
+        id: uid('tplbgmc'),
+        trackId: 'track-audio',
+        type: 'audio',
+        assetId: bgmAsset.id,
+        name: `BGM: ${tpl.name}`,
+        startTime: 0,
+        duration: totalDur,
+        trimStart: 0,
+        speed: 1,
+        volume: 0.72,
+        loop: true,
+        fadeIn: 0.4,
+        fadeOut: 1.0,
+        transitionIn: 'none',
+        transform: { ...DEFAULT_TRANSFORM },
+        color: { ...DEFAULT_COLOR },
+        waveform: synth.waveform,
+      };
+
+      setClips([...nextVideoClips, ...subClips, badgeClip, bgmClip]);
+      setSelectedClipId(nextVideoClips[0]?.id || null);
+      setCurrentTime(0);
+      setMobileSheet('none');
+      showToast(`Đã áp dụng Mẫu ${tpl.code}: ${tpl.name} (${tpl.aspectRatio})!`);
+    },
+    [assets, clips, pushHistory, showToast]
+  );
+
+  // Import & Dub YouTube or Direct Video Link onto Timeline
+  const handleUrlVideoDubbed = useCallback(
+    (
+      result: UrlVideoDubResult,
+      options: { muteOriginalVideo: boolean; targetLang: string }
+    ) => {
+      pushHistory();
+      setIsPlaying(false);
+      setProjectTitle(`${result.info.title.slice(0, 38)} (Lồng tiếng Việt)`);
+
+      const newAssets: MediaAsset[] = [
+        result.visualAsset,
+        ...result.cues.map((c) => c.voiceAsset),
+      ];
+      setAssets((prev) => [...newAssets, ...prev]);
+
+      const mainClip: TimelineClip = {
+        id: uid('urlmain'),
+        trackId: 'track-video',
+        type: result.visualAsset.type === 'video' ? 'video' : 'image',
+        assetId: result.visualAsset.id,
+        name: result.info.title,
+        startTime: 0,
+        duration: result.totalDuration,
+        trimStart: 0,
+        speed: 1,
+        volume: options.muteOriginalVideo ? 0 : 0.3,
+        muted: options.muteOriginalVideo,
+        fadeIn: 0,
+        fadeOut: 0.4,
+        transitionIn: 'none',
+        motion: result.visualAsset.type === 'image' ? 'ken-burns' : 'none',
+        transform: { ...DEFAULT_TRANSFORM },
+        color: { ...DEFAULT_COLOR },
+        thumbnailUrl: result.visualAsset.thumbnailUrl,
+      };
+
+      const subClips: TimelineClip[] = result.cues.map((cue, idx) => ({
+        id: uid('urlsub'),
+        trackId: 'track-sub',
+        type: 'text',
+        name: `Sub VI #${idx + 1}: ${cue.translatedText.slice(0, 20)}`,
+        startTime: cue.startTime,
+        duration: cue.duration,
+        trimStart: 0,
+        speed: 1,
+        volume: 1,
+        fadeIn: 0.12,
+        fadeOut: 0.15,
+        transitionIn: 'none',
+        transform: { ...DEFAULT_TRANSFORM, y: 34 },
+        color: { ...DEFAULT_COLOR },
+        textData: {
+          text: cue.translatedText,
+          translatedFrom: cue.originalText,
+          speakerName: cue.speakerName,
+          lang: options.targetLang,
+          fontFamily: 'Plus Jakarta Sans',
+          fontSize: 32,
+          fontWeight: 800,
+          color: '#FFFFFF',
+          strokeColor: '#000000',
+          strokeWidth: 4,
+          bgColor: '#090D12',
+          bgOpacity: 0.76,
+          align: 'center',
+          animation: 'karaoke',
+          highlightColor: '#00D4C8',
+          isSubtitle: true,
+        },
+      }));
+
+      const voiceClips: TimelineClip[] = result.cues.map((cue) => {
+        const char = getVoiceById(cue.voiceId);
+        return {
+          id: uid('urlvoc'),
+          trackId: 'track-voice',
+          type: 'audio',
+          assetId: cue.voiceAsset.id,
+          name: cue.voiceAsset.name,
+          startTime: cue.startTime,
+          duration: cue.voiceAsset.duration,
+          trimStart: 0,
+          speed: 1,
+          volume: 1,
+          fadeIn: 0.06,
+          fadeOut: 0.1,
+          transitionIn: 'none',
+          transform: { ...DEFAULT_TRANSFORM },
+          color: { ...DEFAULT_COLOR },
+          waveform: cue.voiceAsset.waveform,
+          ttsText: cue.translatedText,
+          ttsLang: char.lang,
+          ttsVoiceId: char.id,
+          ttsPitch: char.pitch,
+          ttsRate: char.rate,
+          speakerName: char.name,
+        };
+      });
+
+      setClips([mainClip, ...subClips, ...voiceClips]);
+      setSelectedClipId(mainClip.id);
+      setCurrentTime(0);
+      setMobileSheet('none');
+    },
+    [pushHistory]
   );
 
   // Filter application
@@ -892,6 +1210,7 @@ export function App() {
 
   const navItems: { id: LeftTab; label: string; icon: React.ReactNode; ai?: boolean }[] = [
     { id: 'media', label: t.tabMedia, icon: <FolderKanban size={18} /> },
+    { id: 'templates', label: t.tabTemplates, icon: <Flame size={18} />, ai: true },
     { id: 'ai-video', label: t.tabAiVideo, icon: <Sparkles size={18} />, ai: true },
     { id: 'text', label: t.tabText, icon: <Type size={18} /> },
     { id: 'voice', label: t.tabVoice, icon: <Mic size={18} /> },
@@ -977,11 +1296,18 @@ export function App() {
                 onAddAssetToTimeline={handleAddAssetToTimeline}
               />
             )}
+            {activeTab === 'templates' && (
+              <TemplatesPanel
+                onApplyTemplate={handleApplyCapCutTemplate}
+                onNotify={showToast}
+              />
+            )}
             {activeTab === 'ai-video' && (
               <AiVideoPanel
                 assets={assets}
                 aspectRatio={aspectRatio}
                 apiSettings={apiSettings}
+                onUploadFiles={handleUploadFiles}
                 onLongFormGenerated={(res, opts) => {
                   void handleLongFormGenerated(res, opts);
                   setMobileSheet('none');
@@ -1018,6 +1344,7 @@ export function App() {
                 apiSettings={apiSettings}
                 onUpdateClip={handleUpdateClip}
                 onVoiceAssetCreated={handleVoiceAssetCreated}
+                onUrlVideoDubbed={handleUrlVideoDubbed}
                 onNotify={showToast}
               />
             )}

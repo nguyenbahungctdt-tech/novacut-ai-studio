@@ -12,6 +12,7 @@ export const TRANSLATIONS = {
     redo: 'Làm lại',
     // Tabs
     tabMedia: 'Thư viện',
+    tabTemplates: 'Mẫu Hot 50',
     tabAiVideo: 'Tạo Video AI',
     tabText: 'Chữ & Sub',
     tabVoice: 'Lồng tiếng',
@@ -66,6 +67,7 @@ export const TRANSLATIONS = {
     redo: 'Redo',
     // Tabs
     tabMedia: 'Media',
+    tabTemplates: '50 Trends',
     tabAiVideo: 'AI Video',
     tabText: 'Text & Sub',
     tabVoice: 'Voice & TTS',

@@ -6,6 +6,7 @@ export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5';
 
 export type LeftTab =
   | 'media'
+  | 'templates'
   | 'ai-video'
   | 'text'
   | 'voice'
@@ -55,6 +56,11 @@ export type SceneEnvironment =
 export interface AiSceneData {
   prompt: string;
   sceneTitle: string;
+  visualBrief?: string;
+  speakerName?: string;
+  speakerVoiceId?: string;
+  speakerColor?: string;
+  dialogueText?: string;
   sceneIndex: number;
   totalScenes: number;
   style: AiVideoStyle;
@@ -62,6 +68,9 @@ export interface AiSceneData {
   environment: SceneEnvironment;
   seed: number;
   referenceAssetId?: string;
+  referenceMediaType?: 'image' | 'video';
+  filmGrain?: number;
+  letterbox?: boolean;
 }
 
 export interface MediaAsset {
@@ -74,7 +83,7 @@ export interface MediaAsset {
   width?: number;
   height?: number;
   waveform?: number[]; // normalized 0..1 amplitude samples for audio
-  sourceTag?: 'upload' | 'sample' | 'ai-video' | 'tts' | 'recording' | 'synth-audio';
+  sourceTag?: 'upload' | 'sample' | 'ai-video' | 'tts' | 'recording' | 'synth-audio' | 'url-import';
   createdAt: number;
 }
 
@@ -100,6 +109,7 @@ export interface ColorAdjustments {
 export interface TextClipData {
   text: string;
   translatedFrom?: string;
+  speakerName?: string;
   lang?: string;
   fontFamily: string;
   fontSize: number; // base px at 1080p
@@ -150,6 +160,10 @@ export interface TimelineClip {
   thumbnailUrl?: string;
   ttsText?: string;
   ttsLang?: string;
+  ttsVoiceId?: string;
+  ttsPitch?: number;
+  ttsRate?: number;
+  speakerName?: string;
 }
 
 export interface Track {

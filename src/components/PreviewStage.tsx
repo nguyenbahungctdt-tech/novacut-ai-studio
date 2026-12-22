@@ -10,6 +10,7 @@ import {
   Volume2,
   VolumeX,
   Frame,
+  Grid3X3,
 } from 'lucide-react';
 import { type AspectRatio, ASPECT_DIMENSIONS, type MediaAsset, type TimelineClip, type Track } from '../types/editor';
 import { renderFrame } from '../engine/canvasRenderer';
@@ -53,6 +54,7 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageWrapRef = useRef<HTMLDivElement>(null);
   const [showSafeZone, setShowSafeZone] = useState(false);
+  const [showGrid, setShowGrid] = useState(false);
   const [displaySize, setDisplaySize] = useState({ width: 640, height: 360 });
   const dragRef = useRef<{ startX: number; startY: number } | null>(null);
 
@@ -97,9 +99,10 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
       aspectRatio,
       selectedClipId,
       showSafeZone,
+      showGrid,
       isExporting: false,
     });
-  }, [clips, tracks, assets, mediaElementsRef, mediaVersion, currentTime, aspectRatio, selectedClipId, showSafeZone]);
+  }, [clips, tracks, assets, mediaElementsRef, mediaVersion, currentTime, aspectRatio, selectedClipId, showSafeZone, showGrid]);
 
   // Pointer drag directly on Canvas to move the selected text / image / sticker clip
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -197,6 +200,14 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
         </div>
 
         <div className="transport-group">
+          <button
+            className={`btn btn-icon btn-sm ${showGrid ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setShowGrid((v) => !v)}
+            title="Bật / Tắt lưới bố cục 1/3 (Rule of Thirds)"
+          >
+            <Grid3X3 size={14} />
+          </button>
+
           <button
             className={`btn btn-icon btn-sm ${showSafeZone ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => setShowSafeZone((v) => !v)}
