@@ -1,0 +1,952 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FolderKanban,
+  Sparkles,
+  Type,
+  Mic,
+  Languages,
+  Layers,
+  Sliders,
+  Music,
+  CheckCircle2,
+} from 'lucide-react';
+import { type ApiSettings, type AspectRatio, DEFAULT_COLOR, DEFAULT_TRANSFORM, type FilterPreset, type LanguageCode, type LeftTab, type MediaAsset, type ProjectSnapshot, type StickerClipData, type TextAnimation, type TimelineClip, type Track } from './types/editor';
+import { TRANSLATIONS } from './i18n/translations';
+import { createStarterProject, INITIAL_TRACKS } from './utils/sampleProject';
+import { extractWaveformFromBlob } from './utils/audioSynth';
+import { speakBrowserPreview } from './utils/ttsEngine';
+import { uid } from './utils/time';
+import { TopBar } from './components/TopBar';
+import { PreviewStage } from './components/PreviewStage';
+import { InspectorPanel } from './components/InspectorPanel';
+import { Timeline } from './components/Timeline';
+import { MediaPanel } from './components/panels/MediaPanel';
+import { AiVideoPanel } from './components/panels/AiVideoPanel';
+import { TextSubPanel } from './components/panels/TextSubPanel';
+import { VoiceTtsPanel } from './components/panels/VoiceTtsPanel';
+import { TranslatePanel } from './components/panels/TranslatePanel';
+import { OverlayPanel } from './components/panels/OverlayPanel';
+import { FilterPanel } from './components/panels/FilterPanel';
+import { AudioPanel } from './components/panels/AudioPanel';
+import { ExportModal } from './components/modals/ExportModal';
+import { SettingsModal } from './components/modals/SettingsModal';
+
+const STORAGE_API_KEY = 'novacut_ai_api_settings_v1';
+
+function loadApiSettings(): ApiSettings {
+  try {
+    const raw = localStorage.getItem(STORAGE_API_KEY);
+    if (raw) return JSON.parse(raw) as ApiSettings;
+  } catch {
+    // ignore
+  }
+  return { geminiApiKey: '', openaiApiKey: '', elevenLabsApiKey: '', runwayApiKey: '' };
+}
+
+export function App() {
+  const starter = useMemo(() => createStarterProject(), []);
+
+  const [lang, setLang] = useState<LanguageCode>('vi');
+  const t = TRANSLATIONS[lang];
+
+  const [projectTitle, setProjectTitle] = useState('Khám phá Việt Nam — NovaCut AI');
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
+  const [activeTab, setActiveTab] = useState<LeftTab>('media');
+
+  const [assets, setAssets] = useState<MediaAsset[]>(starter.assets);
+  const [tracks, setTracks] = useState<Track[]>(INITIAL_TRACKS);
+  const [clips, setClips] = useState<TimelineClip[]>(starter.clips);
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(starter.clips[0]?.id || null);
+
+  // Undo / Redo history
+  const [past, setPast] = useState<ProjectSnapshot[]>([]);
+  const [future, setFuture] = useState<ProjectSnapshot[]>([]);
+
+  // Playback state
+  const [currentTime, setCurrentTime] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [masterVolume, setMasterVolume] = useState(0.85);
+
+  // Modals & notifications
+  const [apiSettings, setApiSettings] = useState<ApiSettings>(loadApiSettings);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [mediaVersion, setMediaVersion] = useState(0);
+
+  // Loaded media DOM elements cache for Canvas rendering & Audio playback
+  const mediaElementsRef = useRef<Map<string, HTMLVideoElement | HTMLImageElement>>(new Map());
+  const audioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const spokenTtsRef = useRef<Set<string>>(new Set());
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(null), 3200);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
+  const totalDuration = useMemo(() => {
+    if (clips.length === 0) return 10;
+    return Math.max(5, ...clips.map((c) => c.startTime + c.duration));
+  }, [clips]);
+
+  // Preload image/video/audio HTML elements whenever assets list changes
+  useEffect(() => {
+    assets.forEach((asset) => {
+      if (asset.type === 'image' && !mediaElementsRef.current.has(asset.id)) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => setMediaVersion((v) => v + 1);
+        img.src = asset.url;
+        mediaElementsRef.current.set(asset.id, img);
+      } else if (asset.type === 'video' && !mediaElementsRef.current.has(asset.id)) {
+        const vid = document.createElement('video');
+        vid.crossOrigin = 'anonymous';
+        vid.src = asset.url;
+        vid.playsInline = true;
+        vid.preload = 'auto';
+        vid.onloadeddata = () => setMediaVersion((v) => v + 1);
+        mediaElementsRef.current.set(asset.id, vid);
+      } else if (asset.type === 'audio' && !audioElementsRef.current.has(asset.id)) {
+        const aud = new Audio(asset.url);
+        aud.preload = 'auto';
+        audioElementsRef.current.set(asset.id, aud);
+      }
+    });
+  }, [assets]);
+
+  // Snapshot helpers for Undo/Redo
+  const pushHistory = useCallback(() => {
+    setPast((prev) => [...prev.slice(-29), { tracks, clips, aspectRatio }]);
+    setFuture([]);
+  }, [tracks, clips, aspectRatio]);
+
+  const handleUndo = useCallback(() => {
+    if (past.length === 0) return;
+    const previous = past[past.length - 1];
+    setFuture((f) => [{ tracks, clips, aspectRatio }, ...f]);
+    setPast((p) => p.slice(0, -1));
+    setTracks(previous.tracks);
+    setClips(previous.clips);
+    setAspectRatio(previous.aspectRatio);
+  }, [past, tracks, clips, aspectRatio]);
+
+  const handleRedo = useCallback(() => {
+    if (future.length === 0) return;
+    const next = future[0];
+    setPast((p) => [...p, { tracks, clips, aspectRatio }]);
+    setFuture((f) => f.slice(1));
+    setTracks(next.tracks);
+    setClips(next.clips);
+    setAspectRatio(next.aspectRatio);
+  }, [future, tracks, clips, aspectRatio]);
+
+  // Real-time playback animation loop
+  useEffect(() => {
+    if (!isPlaying) {
+      // Pause all playing video & audio elements
+      mediaElementsRef.current.forEach((el) => {
+        if (el instanceof HTMLVideoElement && !el.paused) el.pause();
+      });
+      audioElementsRef.current.forEach((aud) => {
+        if (!aud.paused) aud.pause();
+      });
+      spokenTtsRef.current.clear();
+      return;
+    }
+
+    let rafId = 0;
+    let lastPerf = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - lastPerf) / 1000);
+      lastPerf = now;
+
+      setCurrentTime((prev) => {
+        const next = prev + dt;
+        if (next >= totalDuration) {
+          setIsPlaying(false);
+          return 0;
+        }
+        return next;
+      });
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPlaying, totalDuration]);
+
+  // Sync HTMLVideoElement & HTMLAudioElement + Web Speech TTS with playhead
+  useEffect(() => {
+    const mutedTrackIds = new Set(tracks.filter((tr) => tr.muted).map((tr) => tr.id));
+
+    clips.forEach((clip) => {
+      const active =
+        currentTime >= clip.startTime && currentTime < clip.startTime + clip.duration;
+      const isMuted = clip.muted || mutedTrackIds.has(clip.trackId) || masterVolume === 0;
+
+      if (clip.type === 'video' && clip.assetId) {
+        const el = mediaElementsRef.current.get(clip.assetId);
+        if (el instanceof HTMLVideoElement) {
+          if (active) {
+            const targetTime = clip.trimStart + (currentTime - clip.startTime) * clip.speed;
+            if (Math.abs(el.currentTime - targetTime) > 0.25) {
+              el.currentTime = Math.min(el.duration || targetTime, Math.max(0, targetTime));
+            }
+            el.playbackRate = clip.speed;
+            el.volume = isMuted ? 0 : Math.min(1, clip.volume * masterVolume);
+            if (isPlaying && el.paused) {
+              el.play().catch(() => {});
+            } else if (!isPlaying && !el.paused) {
+              el.pause();
+            }
+          } else if (!el.paused) {
+            el.pause();
+          }
+        }
+      } else if (clip.type === 'audio' && clip.assetId) {
+        const aud = audioElementsRef.current.get(clip.assetId);
+        if (aud) {
+          if (active && isPlaying && !isMuted) {
+            const targetTime = clip.trimStart + (currentTime - clip.startTime) * clip.speed;
+            if (Math.abs(aud.currentTime - targetTime) > 0.28) {
+              aud.currentTime = Math.max(0, targetTime);
+            }
+            aud.playbackRate = clip.speed;
+            aud.volume = Math.min(1, clip.volume * masterVolume);
+            if (aud.paused) {
+              aud.play().catch(() => {});
+            }
+            // Trigger native Web Speech TTS cue once when entering a TTS voice clip
+            if (clip.ttsText && !spokenTtsRef.current.has(clip.id)) {
+              spokenTtsRef.current.add(clip.id);
+              speakBrowserPreview(clip.ttsText, clip.ttsLang || 'vi-VN', clip.speed, 1.0);
+            }
+          } else if (!aud.paused) {
+            aud.pause();
+          }
+        }
+      }
+    });
+  }, [currentTime, isPlaying, clips, tracks, masterVolume]);
+
+  // Upload local video/image/audio files
+  const handleUploadFiles = useCallback(
+    async (fileList: FileList) => {
+      const files = Array.from(fileList);
+      for (const file of files) {
+        const url = URL.createObjectURL(file);
+        if (file.type.startsWith('image/')) {
+          const newAsset: MediaAsset = {
+            id: uid('img'),
+            name: file.name,
+            type: 'image',
+            url,
+            thumbnailUrl: url,
+            duration: 4.5,
+            sourceTag: 'upload',
+            createdAt: Date.now(),
+          };
+          setAssets((prev) => [newAsset, ...prev]);
+        } else if (file.type.startsWith('video/')) {
+          const meta = await new Promise<{ duration: number; thumb?: string; w: number; h: number }>(
+            (resolve) => {
+              const v = document.createElement('video');
+              v.preload = 'metadata';
+              v.muted = true;
+              v.src = url;
+              v.onloadeddata = () => {
+                v.currentTime = Math.min(0.4, v.duration / 2 || 0);
+              };
+              v.onseeked = () => {
+                const c = document.createElement('canvas');
+                c.width = 320;
+                c.height = 180;
+                const cctx = c.getContext('2d');
+                cctx?.drawImage(v, 0, 0, c.width, c.height);
+                resolve({
+                  duration: Math.max(1, v.duration || 5),
+                  thumb: c.toDataURL('image/jpeg', 0.75),
+                  w: v.videoWidth || 1280,
+                  h: v.videoHeight || 720,
+                });
+              };
+              v.onerror = () => resolve({ duration: 5, w: 1280, h: 720 });
+            }
+          );
+          const newAsset: MediaAsset = {
+            id: uid('vid'),
+            name: file.name,
+            type: 'video',
+            url,
+            thumbnailUrl: meta.thumb,
+            duration: meta.duration,
+            width: meta.w,
+            height: meta.h,
+            sourceTag: 'upload',
+            createdAt: Date.now(),
+          };
+          setAssets((prev) => [newAsset, ...prev]);
+        } else if (file.type.startsWith('audio/')) {
+          const { waveform, duration } = await extractWaveformFromBlob(file, 48);
+          const newAsset: MediaAsset = {
+            id: uid('aud'),
+            name: file.name,
+            type: 'audio',
+            url,
+            duration: Math.max(1, duration),
+            waveform,
+            sourceTag: 'upload',
+            createdAt: Date.now(),
+          };
+          setAssets((prev) => [newAsset, ...prev]);
+        }
+      }
+      showToast(`Đã nhập ${files.length} tệp vào Thư viện!`);
+    },
+    [showToast]
+  );
+
+  // Add asset onto timeline
+  const handleAddAssetToTimeline = useCallback(
+    (asset: MediaAsset, asOverlay = false) => {
+      pushHistory();
+      const targetTrackId =
+        asset.type === 'audio'
+          ? 'track-audio'
+          : asOverlay
+          ? 'track-overlay'
+          : 'track-video';
+
+      // Place at end of main video track if main video, else at playhead
+      let startAt = currentTime;
+      if (targetTrackId === 'track-video') {
+        const videoClips = clips.filter((c) => c.trackId === 'track-video');
+        startAt = videoClips.reduce((max, c) => Math.max(max, c.startTime + c.duration), 0);
+      }
+
+      const newClip: TimelineClip = {
+        id: uid('clip'),
+        trackId: targetTrackId,
+        type: asset.type,
+        assetId: asset.id,
+        name: asset.name.replace(/\.[^.]+$/, ''),
+        startTime: Math.round(startAt * 100) / 100,
+        duration: asset.duration,
+        trimStart: 0,
+        speed: 1,
+        volume: asset.type === 'audio' ? 0.8 : 1,
+        fadeIn: 0.25,
+        fadeOut: 0.25,
+        transitionIn: targetTrackId === 'track-video' ? 'fade' : 'none',
+        motion: asset.type === 'image' && !asOverlay ? 'ken-burns' : 'none',
+        transform: asOverlay ? { ...DEFAULT_TRANSFORM, scale: 0.7 } : { ...DEFAULT_TRANSFORM },
+        color: { ...DEFAULT_COLOR },
+        thumbnailUrl: asset.thumbnailUrl,
+        waveform: asset.waveform,
+      };
+
+      setClips((prev) => [...prev, newClip]);
+      setSelectedClipId(newClip.id);
+      showToast(`Đã thêm "${newClip.name}" vào Timeline`);
+    },
+    [clips, currentTime, pushHistory, showToast]
+  );
+
+  // Add Text / Subtitle Clip
+  const handleAddTextClip = useCallback(
+    (opts: {
+      text: string;
+      startTime?: number;
+      duration?: number;
+      y?: number;
+      fontSize?: number;
+      color?: string;
+      bgOpacity?: number;
+      animation?: TextAnimation;
+      highlightColor?: string;
+      isSubtitle?: boolean;
+    }) => {
+      pushHistory();
+      const clip: TimelineClip = {
+        id: uid('sub'),
+        trackId: 'track-sub',
+        type: 'text',
+        name: `Sub: ${opts.text.slice(0, 24)}`,
+        startTime: opts.startTime ?? currentTime,
+        duration: opts.duration ?? 3.5,
+        trimStart: 0,
+        speed: 1,
+        volume: 1,
+        fadeIn: 0.15,
+        fadeOut: 0.15,
+        transitionIn: 'none',
+        transform: { ...DEFAULT_TRANSFORM, y: opts.y ?? 34 },
+        color: { ...DEFAULT_COLOR },
+        textData: {
+          text: opts.text,
+          lang: 'vi',
+          fontFamily: 'Plus Jakarta Sans',
+          fontSize: opts.fontSize ?? 33,
+          fontWeight: 800,
+          color: opts.color ?? '#FFFFFF',
+          strokeColor: '#000000',
+          strokeWidth: 4,
+          bgColor: '#090D12',
+          bgOpacity: opts.bgOpacity ?? 0.72,
+          align: 'center',
+          animation: opts.animation ?? 'karaoke',
+          highlightColor: opts.highlightColor ?? '#00D4C8',
+          isSubtitle: opts.isSubtitle ?? true,
+        },
+      };
+      setClips((prev) => [...prev, clip]);
+      setSelectedClipId(clip.id);
+    },
+    [currentTime, pushHistory]
+  );
+
+  // Add Voice / TTS / Recorded Dubbing Clip
+  const handleVoiceAssetCreated = useCallback(
+    (
+      asset: MediaAsset,
+      startTime: number,
+      meta?: { ttsText?: string; ttsLang?: string }
+    ) => {
+      pushHistory();
+      setAssets((prev) => [asset, ...prev]);
+      const clip: TimelineClip = {
+        id: uid('vclip'),
+        trackId: 'track-voice',
+        type: 'audio',
+        assetId: asset.id,
+        name: asset.name,
+        startTime: Math.round(startTime * 100) / 100,
+        duration: asset.duration,
+        trimStart: 0,
+        speed: 1,
+        volume: 1.0,
+        fadeIn: 0.08,
+        fadeOut: 0.12,
+        transitionIn: 'none',
+        transform: { ...DEFAULT_TRANSFORM },
+        color: { ...DEFAULT_COLOR },
+        waveform: asset.waveform,
+        ttsText: meta?.ttsText,
+        ttsLang: meta?.ttsLang,
+      };
+      setClips((prev) => [...prev, clip]);
+      setSelectedClipId(clip.id);
+    },
+    [pushHistory]
+  );
+
+  // Add Sticker / Callout Badge
+  const handleAddSticker = useCallback(
+    (name: string, stickerData: StickerClipData) => {
+      pushHistory();
+      const clip: TimelineClip = {
+        id: uid('stk'),
+        trackId: 'track-overlay',
+        type: 'sticker',
+        name,
+        startTime: currentTime,
+        duration: 4.0,
+        trimStart: 0,
+        speed: 1,
+        volume: 1,
+        fadeIn: 0.2,
+        fadeOut: 0.2,
+        transitionIn: 'fade',
+        transform: { ...DEFAULT_TRANSFORM, x: 0, y: -22, scale: 1 },
+        color: { ...DEFAULT_COLOR },
+        stickerData,
+      };
+      setClips((prev) => [...prev, clip]);
+      setSelectedClipId(clip.id);
+      showToast(`Đã thêm ${name}`);
+    },
+    [currentTime, pushHistory, showToast]
+  );
+
+  // Clip Editing Operations
+  const handleUpdateClip = useCallback(
+    (clipId: string, updater: (prev: TimelineClip) => TimelineClip) => {
+      setClips((prev) => prev.map((c) => (c.id === clipId ? updater(c) : c)));
+    },
+    []
+  );
+
+  const handleMoveClip = useCallback((clipId: string, newStartTime: number) => {
+    setClips((prev) =>
+      prev.map((c) => (c.id === clipId ? { ...c, startTime: Math.max(0, newStartTime) } : c))
+    );
+  }, []);
+
+  const handleTrimClip = useCallback(
+    (clipId: string, newStartTime: number, newDuration: number, newTrimStart: number) => {
+      setClips((prev) =>
+        prev.map((c) =>
+          c.id === clipId
+            ? {
+                ...c,
+                startTime: Math.max(0, newStartTime),
+                duration: Math.max(0.4, newDuration),
+                trimStart: Math.max(0, newTrimStart),
+              }
+            : c
+        )
+      );
+    },
+    []
+  );
+
+  const handleSplitAtPlayhead = useCallback(() => {
+    if (!selectedClipId) return;
+    const clip = clips.find((c) => c.id === selectedClipId);
+    if (!clip) return;
+    const cutOffset = currentTime - clip.startTime;
+    if (cutOffset <= 0.25 || cutOffset >= clip.duration - 0.25) {
+      showToast('Hãy di chuyển con trỏ vàng vào giữa clip đang chọn để tách!');
+      return;
+    }
+
+    pushHistory();
+    const firstPart: TimelineClip = {
+      ...clip,
+      duration: Math.round(cutOffset * 100) / 100,
+    };
+    const secondPart: TimelineClip = {
+      ...clip,
+      id: uid('clip'),
+      name: `${clip.name} (2)`,
+      startTime: Math.round(currentTime * 100) / 100,
+      duration: Math.round((clip.duration - cutOffset) * 100) / 100,
+      trimStart: clip.trimStart + cutOffset * clip.speed,
+    };
+
+    setClips((prev) => prev.flatMap((c) => (c.id === clip.id ? [firstPart, secondPart] : [c])));
+    setSelectedClipId(secondPart.id);
+    showToast('Đã tách clip thành 2 phần tại vị trí con trỏ!');
+  }, [clips, currentTime, pushHistory, selectedClipId, showToast]);
+
+  const handleDuplicateSelected = useCallback(() => {
+    if (!selectedClipId) return;
+    const clip = clips.find((c) => c.id === selectedClipId);
+    if (!clip) return;
+    pushHistory();
+    const copy: TimelineClip = {
+      ...clip,
+      id: uid('clip'),
+      name: `${clip.name} (Copy)`,
+      startTime: Math.round((clip.startTime + clip.duration + 0.15) * 100) / 100,
+      transform: { ...clip.transform },
+      color: { ...clip.color },
+      textData: clip.textData ? { ...clip.textData } : undefined,
+      stickerData: clip.stickerData ? { ...clip.stickerData } : undefined,
+    };
+    setClips((prev) => [...prev, copy]);
+    setSelectedClipId(copy.id);
+    showToast('Đã nhân bản clip!');
+  }, [clips, pushHistory, selectedClipId, showToast]);
+
+  const handleDeleteClip = useCallback(
+    (clipId: string) => {
+      pushHistory();
+      setClips((prev) => prev.filter((c) => c.id !== clipId));
+      if (selectedClipId === clipId) setSelectedClipId(null);
+      showToast('Đã xóa clip khỏi Timeline');
+    },
+    [pushHistory, selectedClipId, showToast]
+  );
+
+  const handleToggleTrackFlag = useCallback(
+    (trackId: string, flag: 'muted' | 'hidden' | 'locked') => {
+      setTracks((prev) =>
+        prev.map((tr) => (tr.id === trackId ? { ...tr, [flag]: !tr[flag] } : tr))
+      );
+    },
+    []
+  );
+
+  // Drag selected overlay / text directly on Preview Canvas
+  const handleDragSelectedClip = useCallback(
+    (dxPct: number, dyPct: number) => {
+      if (!selectedClipId) return;
+      setClips((prev) =>
+        prev.map((c) =>
+          c.id === selectedClipId
+            ? {
+                ...c,
+                transform: {
+                  ...c.transform,
+                  x: Math.max(-50, Math.min(50, c.transform.x + dxPct)),
+                  y: Math.max(-50, Math.min(50, c.transform.y + dyPct)),
+                },
+              }
+            : c
+        )
+      );
+    },
+    [selectedClipId]
+  );
+
+  // Filter application
+  const handleApplyFilterToSelected = useCallback(
+    (filter: FilterPreset) => {
+      pushHistory();
+      const target =
+        clips.find((c) => c.id === selectedClipId && (c.type === 'video' || c.type === 'image')) ||
+        clips.find((c) => c.type === 'video' || c.type === 'image');
+      if (!target) {
+        showToast('Chưa có clip Video hoặc Ảnh trên Timeline');
+        return;
+      }
+      handleUpdateClip(target.id, (prev) => ({
+        ...prev,
+        color: { ...prev.color, filter },
+      }));
+      setSelectedClipId(target.id);
+      showToast(`Đã áp bộ lọc "${filter}" cho ${target.name}`);
+    },
+    [clips, handleUpdateClip, pushHistory, selectedClipId, showToast]
+  );
+
+  const handleApplyFilterToAllVisuals = useCallback(
+    (filter: FilterPreset) => {
+      pushHistory();
+      setClips((prev) =>
+        prev.map((c) =>
+          c.type === 'video' || c.type === 'image'
+            ? { ...c, color: { ...c.color, filter } }
+            : c
+        )
+      );
+      showToast(`Đã áp bộ lọc "${filter}" cho toàn bộ video!`);
+    },
+    [pushHistory, showToast]
+  );
+
+  // Save / Load Project JSON
+  const handleSaveJson = () => {
+    const payload = {
+      version: 1,
+      projectTitle,
+      aspectRatio,
+      tracks,
+      clips,
+      savedAt: new Date().toISOString(),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${projectTitle.replace(/\s+/g, '_')}.novacut.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Đã lưu tệp dự án .novacut.json');
+  };
+
+  const handleLoadJson = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (parsed.tracks && parsed.clips) {
+        pushHistory();
+        setProjectTitle(parsed.projectTitle || 'Dự án đã mở');
+        setAspectRatio(parsed.aspectRatio || '16:9');
+        setTracks(parsed.tracks);
+        setClips(parsed.clips);
+        showToast('Đã mở dự án thành công!');
+      }
+    } catch {
+      showToast('Tệp dự án JSON không hợp lệ');
+    }
+  };
+
+  // Global Keyboard Shortcuts (Space, S, Del, Ctrl+Z, Ctrl+Y, Ctrl+D)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        handleSplitAtPlayhead();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedClipId) {
+          e.preventDefault();
+          handleDeleteClip(selectedClipId);
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        handleDuplicateSelected();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleDeleteClip, handleDuplicateSelected, handleRedo, handleSplitAtPlayhead, handleUndo, selectedClipId]);
+
+  const selectedClip = useMemo(
+    () => clips.find((c) => c.id === selectedClipId) || null,
+    [clips, selectedClipId]
+  );
+
+  const hasApiKeys = Boolean(
+    apiSettings.geminiApiKey ||
+      apiSettings.openaiApiKey ||
+      apiSettings.elevenLabsApiKey ||
+      apiSettings.runwayApiKey
+  );
+
+  const navItems: { id: LeftTab; label: string; icon: React.ReactNode; ai?: boolean }[] = [
+    { id: 'media', label: t.tabMedia, icon: <FolderKanban size={18} /> },
+    { id: 'ai-video', label: t.tabAiVideo, icon: <Sparkles size={18} />, ai: true },
+    { id: 'text', label: t.tabText, icon: <Type size={18} /> },
+    { id: 'voice', label: t.tabVoice, icon: <Mic size={18} /> },
+    { id: 'translate', label: t.tabTranslate, icon: <Languages size={18} />, ai: true },
+    { id: 'overlay', label: t.tabOverlay, icon: <Layers size={18} /> },
+    { id: 'filter', label: t.tabFilter, icon: <Sliders size={18} /> },
+    { id: 'audio', label: t.tabAudio, icon: <Music size={18} /> },
+  ];
+
+  const activeNav = navItems.find((n) => n.id === activeTab)!;
+
+  return (
+    <div className="studio-shell">
+      <TopBar
+        projectTitle={projectTitle}
+        onChangeTitle={setProjectTitle}
+        aspectRatio={aspectRatio}
+        onChangeAspectRatio={(r) => {
+          pushHistory();
+          setAspectRatio(r);
+        }}
+        canUndo={past.length > 0}
+        canRedo={future.length > 0}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        lang={lang}
+        onToggleLang={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
+        onOpenSettings={() => setShowSettings(true)}
+        onOpenExport={() => {
+          setIsPlaying(false);
+          setShowExport(true);
+        }}
+        onSaveJson={handleSaveJson}
+        onLoadJson={handleLoadJson}
+        hasApiKeys={hasApiKeys}
+        t={t}
+      />
+
+      <main className="workspace-main">
+        {/* Left Navigation Rail */}
+        <nav className="left-rail" aria-label="Công cụ chỉnh sửa">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              id={`nav-tab-${item.id}`}
+              className={`rail-btn ${activeTab === item.id ? 'active' : ''} ${
+                item.ai ? 'ai-highlight' : ''
+              }`}
+              onClick={() => setActiveTab(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        {/* Left Tool Drawer */}
+        <aside className="left-drawer">
+          <div className="drawer-header">
+            <h2 className="drawer-title">
+              {activeNav.icon}
+              <span>{activeNav.label}</span>
+            </h2>
+          </div>
+          <div className="drawer-body">
+            {activeTab === 'media' && (
+              <MediaPanel
+                assets={assets}
+                onUploadFiles={handleUploadFiles}
+                onAddAssetToTimeline={handleAddAssetToTimeline}
+              />
+            )}
+            {activeTab === 'ai-video' && (
+              <AiVideoPanel
+                assets={assets}
+                aspectRatio={aspectRatio}
+                onAssetGenerated={(asset, add) => {
+                  setAssets((prev) => [asset, ...prev]);
+                  if (add) handleAddAssetToTimeline(asset, false);
+                }}
+                onNotify={showToast}
+              />
+            )}
+            {activeTab === 'text' && (
+              <TextSubPanel
+                clips={clips}
+                currentTime={currentTime}
+                onAddTextClip={handleAddTextClip}
+                onSelectClip={(id) => {
+                  setSelectedClipId(id);
+                  const found = clips.find((c) => c.id === id);
+                  if (found) setCurrentTime(found.startTime + 0.1);
+                }}
+                onNotify={showToast}
+              />
+            )}
+            {activeTab === 'voice' && (
+              <VoiceTtsPanel
+                apiSettings={apiSettings}
+                currentTime={currentTime}
+                onVoiceAssetCreated={handleVoiceAssetCreated}
+                onStartPlaybackForDubbing={() => setIsPlaying(true)}
+                onPausePlayback={() => setIsPlaying(false)}
+                onNotify={showToast}
+              />
+            )}
+            {activeTab === 'translate' && (
+              <TranslatePanel
+                clips={clips}
+                apiSettings={apiSettings}
+                onUpdateClip={handleUpdateClip}
+                onVoiceAssetCreated={handleVoiceAssetCreated}
+                onNotify={showToast}
+              />
+            )}
+            {activeTab === 'overlay' && (
+              <OverlayPanel
+                assets={assets}
+                onUploadFiles={handleUploadFiles}
+                onAddAssetAsOverlay={(asset) => handleAddAssetToTimeline(asset, true)}
+                onAddSticker={handleAddSticker}
+              />
+            )}
+            {activeTab === 'filter' && (
+              <FilterPanel
+                selectedClip={selectedClip}
+                onApplyFilterToSelected={handleApplyFilterToSelected}
+                onApplyFilterToAllVisuals={handleApplyFilterToAllVisuals}
+              />
+            )}
+            {activeTab === 'audio' && (
+              <AudioPanel
+                onAddAudioAsset={(asset) => {
+                  setAssets((prev) => [asset, ...prev]);
+                  handleAddAssetToTimeline(asset, false);
+                }}
+                onUploadFiles={handleUploadFiles}
+                onNotify={showToast}
+              />
+            )}
+          </div>
+        </aside>
+
+        {/* Center Live Video Preview */}
+        <PreviewStage
+          tracks={tracks}
+          clips={clips}
+          assets={assets}
+          mediaElementsRef={mediaElementsRef}
+          mediaVersion={mediaVersion}
+          aspectRatio={aspectRatio}
+          currentTime={currentTime}
+          totalDuration={totalDuration}
+          isPlaying={isPlaying}
+          masterVolume={masterVolume}
+          selectedClipId={selectedClipId}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          onSeek={(time) => {
+            setCurrentTime(Math.max(0, time));
+            spokenTtsRef.current.clear();
+          }}
+          onChangeMasterVolume={setMasterVolume}
+          onDragSelectedClip={handleDragSelectedClip}
+        />
+
+        {/* Right Properties Inspector */}
+        <InspectorPanel
+          clip={selectedClip}
+          onUpdateClip={handleUpdateClip}
+          onDeleteClip={handleDeleteClip}
+          t={t}
+        />
+      </main>
+
+      {/* Bottom Multi-Track Timeline */}
+      <Timeline
+        tracks={tracks}
+        clips={clips}
+        currentTime={currentTime}
+        totalDuration={totalDuration}
+        selectedClipId={selectedClipId}
+        onSelectClip={setSelectedClipId}
+        onSeek={(time) => {
+          setCurrentTime(Math.max(0, time));
+          spokenTtsRef.current.clear();
+        }}
+        onMoveClip={handleMoveClip}
+        onTrimClip={handleTrimClip}
+        onSplitAtPlayhead={handleSplitAtPlayhead}
+        onDuplicateSelected={handleDuplicateSelected}
+        onDeleteSelected={() => selectedClipId && handleDeleteClip(selectedClipId)}
+        onToggleTrackFlag={handleToggleTrackFlag}
+        t={t}
+      />
+
+      {/* Modals */}
+      {showSettings && (
+        <SettingsModal
+          settings={apiSettings}
+          onSave={(next) => {
+            setApiSettings(next);
+            try {
+              localStorage.setItem(STORAGE_API_KEY, JSON.stringify(next));
+            } catch {
+              // ignore storage quota
+            }
+            showToast('Đã lưu cài đặt API AI!');
+          }}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {showExport && (
+        <ExportModal
+          projectTitle={projectTitle}
+          tracks={tracks}
+          clips={clips}
+          assets={assets}
+          mediaElementsRef={mediaElementsRef}
+          aspectRatio={aspectRatio}
+          totalDuration={totalDuration}
+          onClose={() => setShowExport(false)}
+        />
+      )}
+
+      {toast && (
+        <div className="toast-banner" role="status">
+          <CheckCircle2 size={14} color="#00d4c8" />
+          <span>{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

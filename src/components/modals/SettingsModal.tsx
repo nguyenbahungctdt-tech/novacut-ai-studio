@@ -1,0 +1,126 @@
+import React, { useState } from 'react';
+import { KeyRound, X, Check, ShieldCheck } from 'lucide-react';
+import type { ApiSettings } from '../../types/editor';
+
+interface SettingsModalProps {
+  settings: ApiSettings;
+  onSave: (next: ApiSettings) => void;
+  onClose: () => void;
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  settings,
+  onSave,
+  onClose,
+}) => {
+  const [draft, setDraft] = useState<ApiSettings>(settings);
+
+  const handleSave = () => {
+    onSave(draft);
+    onClose();
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2 className="modal-title">
+            <KeyRound size={17} color="#f59e0b" /> Kết nối API AI nâng cao (Tùy chọn)
+          </h2>
+          <button className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Đóng">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="modal-body">
+          <div
+            style={{
+              display: 'flex',
+              gap: 9,
+              padding: '10px 12px',
+              background: 'rgba(0, 212, 200, 0.09)',
+              border: '1px solid rgba(0, 212, 200, 0.25)',
+              borderRadius: 8,
+              fontSize: 12,
+              color: '#d2f7f4',
+            }}
+          >
+            <ShieldCheck size={18} color="#00d4c8" style={{ flexShrink: 0, marginTop: 1 }} />
+            <div>
+              Mọi tính năng của <strong>NovaCut AI Studio</strong> đều hoạt động sẵn ngay trên trình duyệt mà <strong>không bắt buộc nhập khóa API</strong>. Nếu bạn nhập thêm khóa bên dưới, ứng dụng sẽ nâng cấp sang mô hình đám mây (chỉ lưu cục bộ trong trình duyệt của bạn).
+            </div>
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="key-gemini">
+              <span>Google Gemini API Key</span>
+              <span style={{ color: '#00d4c8' }}>Dịch phụ đề siêu chuẩn</span>
+            </label>
+            <input
+              id="key-gemini"
+              type="password"
+              className="input-box"
+              placeholder="AIzaSy..."
+              value={draft.geminiApiKey}
+              onChange={(e) => setDraft({ ...draft, geminiApiKey: e.target.value })}
+            />
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="key-openai">
+              <span>OpenAI API Key</span>
+              <span style={{ color: '#00d4c8' }}>Đọc văn bản TTS HD & Dịch</span>
+            </label>
+            <input
+              id="key-openai"
+              type="password"
+              className="input-box"
+              placeholder="sk-..."
+              value={draft.openaiApiKey}
+              onChange={(e) => setDraft({ ...draft, openaiApiKey: e.target.value })}
+            />
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="key-eleven">
+              <span>ElevenLabs API Key</span>
+              <span style={{ color: '#00d4c8' }}>Giọng lồng tiếng đa ngôn ngữ tự nhiên</span>
+            </label>
+            <input
+              id="key-eleven"
+              type="password"
+              className="input-box"
+              placeholder="xi-..."
+              value={draft.elevenLabsApiKey}
+              onChange={(e) => setDraft({ ...draft, elevenLabsApiKey: e.target.value })}
+            />
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="key-runway">
+              <span>Runway / Kling Video API Key</span>
+              <span style={{ color: '#f59e0b' }}>Tạo Video AI Cloud</span>
+            </label>
+            <input
+              id="key-runway"
+              type="password"
+              className="input-box"
+              placeholder="rw-..."
+              value={draft.runwayApiKey}
+              onChange={(e) => setDraft({ ...draft, runwayApiKey: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div className="modal-footer">
+          <button className="btn" onClick={onClose}>
+            Hủy
+          </button>
+          <button id="btn-save-api-settings" className="btn btn-primary" onClick={handleSave}>
+            <Check size={14} /> Lưu cài đặt
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

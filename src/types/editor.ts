@@ -1,0 +1,174 @@
+export type MediaType = 'video' | 'image' | 'audio';
+
+export type TrackType = 'subtitle' | 'overlay' | 'video' | 'voice' | 'audio';
+
+export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5';
+
+export type LeftTab =
+  | 'media'
+  | 'ai-video'
+  | 'text'
+  | 'voice'
+  | 'translate'
+  | 'overlay'
+  | 'filter'
+  | 'audio';
+
+export type LanguageCode = 'vi' | 'en';
+
+export type TransitionType = 'none' | 'fade' | 'slide-left' | 'zoom-in' | 'wipe';
+
+export type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'ken-burns';
+
+export type FilterPreset =
+  | 'none'
+  | 'cinematic'
+  | 'teal-orange'
+  | 'vintage'
+  | 'noir'
+  | 'vivid'
+  | 'cyber-teal'
+  | 'warm-gold'
+  | 'pastel';
+
+export type TextAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'typewriter' | 'karaoke';
+
+export interface MediaAsset {
+  id: string;
+  name: string;
+  type: MediaType;
+  url: string;
+  thumbnailUrl?: string;
+  duration: number; // seconds
+  width?: number;
+  height?: number;
+  waveform?: number[]; // normalized 0..1 amplitude samples for audio
+  sourceTag?: 'upload' | 'sample' | 'ai-video' | 'tts' | 'recording' | 'synth-audio';
+  createdAt: number;
+}
+
+export interface ClipTransform {
+  x: number; // percentage offset from center (-50..50)
+  y: number; // percentage offset from center (-50..50)
+  scale: number; // 0.1..3.0
+  rotation: number; // degrees -180..180
+  opacity: number; // 0..1
+  flipH?: boolean;
+  flipV?: boolean;
+}
+
+export interface ColorAdjustments {
+  filter: FilterPreset;
+  brightness: number; // -100..100
+  contrast: number; // -100..100
+  saturation: number; // -100..100
+  blur: number; // 0..20
+  vignette: number; // 0..100
+}
+
+export interface TextClipData {
+  text: string;
+  translatedFrom?: string;
+  lang?: string;
+  fontFamily: string;
+  fontSize: number; // base px at 1080p
+  fontWeight: number;
+  color: string;
+  strokeColor: string;
+  strokeWidth: number;
+  bgColor: string;
+  bgOpacity: number;
+  align: 'left' | 'center' | 'right';
+  animation: TextAnimation;
+  highlightColor?: string;
+  isSubtitle?: boolean;
+}
+
+export interface StickerClipData {
+  emoji?: string;
+  badgeText?: string;
+  badgeBg?: string;
+  badgeColor?: string;
+  shape?: 'pill' | 'tag' | 'arrow' | 'frame';
+}
+
+export interface TimelineClip {
+  id: string;
+  trackId: string;
+  type: 'video' | 'image' | 'audio' | 'text' | 'sticker';
+  assetId?: string;
+  name: string;
+  startTime: number; // timeline position in seconds
+  duration: number; // duration on timeline in seconds
+  trimStart: number; // source in-point in seconds
+  speed: number; // 0.25..4
+  volume: number; // 0..2
+  muted?: boolean;
+  fadeIn: number; // seconds
+  fadeOut: number; // seconds
+  transitionIn: TransitionType;
+  motion?: MotionPreset;
+  chromaKey?: boolean;
+  transform: ClipTransform;
+  color: ColorAdjustments;
+  textData?: TextClipData;
+  stickerData?: StickerClipData;
+  waveform?: number[];
+  thumbnailUrl?: string;
+  ttsText?: string;
+  ttsLang?: string;
+}
+
+export interface Track {
+  id: string;
+  name: string;
+  type: TrackType;
+  muted: boolean;
+  hidden: boolean;
+  locked: boolean;
+}
+
+export interface ApiSettings {
+  geminiApiKey: string;
+  openaiApiKey: string;
+  elevenLabsApiKey: string;
+  runwayApiKey: string;
+}
+
+export interface ProjectSnapshot {
+  tracks: Track[];
+  clips: TimelineClip[];
+  aspectRatio: AspectRatio;
+}
+
+export interface AspectDimensions {
+  width: number;
+  height: number;
+  label: string;
+}
+
+export const ASPECT_DIMENSIONS: Record<AspectRatio, AspectDimensions> = {
+  '16:9': { width: 1280, height: 720, label: '16:9 YouTube' },
+  '9:16': { width: 720, height: 1280, label: '9:16 TikTok / Reels' },
+  '1:1': { width: 1080, height: 1080, label: '1:1 Vuông' },
+  '4:5': { width: 864, height: 1080, label: '4:5 Feed' },
+};
+
+export const DEFAULT_TRANSFORM: ClipTransform = {
+  x: 0,
+  y: 0,
+  scale: 1,
+  rotation: 0,
+  opacity: 1,
+  flipH: false,
+  flipV: false,
+};
+
+export const DEFAULT_COLOR: ColorAdjustments = {
+  filter: 'none',
+  brightness: 0,
+  contrast: 0,
+  saturation: 0,
+  blur: 0,
+  vignette: 0,
+};
