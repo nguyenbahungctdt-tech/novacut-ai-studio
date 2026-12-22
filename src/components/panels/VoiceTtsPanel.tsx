@@ -24,6 +24,7 @@ interface VoiceTtsPanelProps {
       ttsPitch?: number;
       ttsRate?: number;
       speakerName?: string;
+      isRealAudioSpeech?: boolean;
     }
   ) => void;
   onStartPlaybackForDubbing: () => void;
@@ -99,11 +100,14 @@ export const VoiceTtsPanel: React.FC<VoiceTtsPanelProps> = ({
         ttsPitch: res.appliedPitch,
         ttsRate: res.appliedRate,
         speakerName: activeChar.name,
+        isRealAudioSpeech: res.isRealAudioSpeech,
       });
 
       onNotify(
-        res.engineUsed === 'browser-speech'
-          ? `Đã tạo giọng ${activeChar.name} (${EMOTION_MODIFIERS[emotion].label}) và chèn vào Timeline!`
+        res.engineUsed === 'neural-vietnamese'
+          ? `Đã tạo giọng Tiếng Việt chuẩn (${activeChar.name} • ${EMOTION_MODIFIERS[emotion].label}) và chèn vào Timeline!`
+          : res.engineUsed === 'browser-speech'
+          ? `Đã tạo lời thoại ${activeChar.name} (${EMOTION_MODIFIERS[emotion].label}) — nhấn Phát để nghe!`
           : `Đã tạo giọng ${activeChar.name} chất lượng cao (${res.engineUsed.toUpperCase()})!`
       );
     } catch {

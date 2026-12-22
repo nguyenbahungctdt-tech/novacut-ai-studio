@@ -44,6 +44,19 @@ export type AiVideoStyle =
 
 export type CameraMotion = 'zoom-in' | 'zoom-out' | 'pan-right' | 'orbit' | 'handheld';
 
+export type EffectPreset =
+  | 'none'
+  | 'beat-shake'
+  | 'flash-white'
+  | 'rgb-glitch'
+  | 'film-frame'
+  | 'cinema-bars'
+  | 'light-leaks'
+  | 'countdown-321'
+  | 'split-before-after'
+  | 'snow-petals'
+  | 'glow-bloom';
+
 export type SceneEnvironment =
   | 'sunrise-bay'
   | 'mountain-mist'
@@ -51,7 +64,10 @@ export type SceneEnvironment =
   | 'neon-night'
   | 'ocean-waves'
   | 'forest-light'
-  | 'starlight-ridge';
+  | 'starlight-ridge'
+  | 'cafe-food'
+  | 'studio-podcast'
+  | 'forest-waterfall';
 
 export interface AiSceneData {
   prompt: string;
@@ -59,8 +75,11 @@ export interface AiSceneData {
   visualBrief?: string;
   speakerName?: string;
   speakerVoiceId?: string;
+  speakerGender?: 'female' | 'male' | 'child';
   speakerColor?: string;
   dialogueText?: string;
+  showCharacter?: boolean;
+  characterPose?: 'host-left' | 'host-right' | 'center-talk' | 'duo-dialogue';
   sceneIndex: number;
   totalScenes: number;
   style: AiVideoStyle;
@@ -150,6 +169,8 @@ export interface TimelineClip {
   fadeOut: number; // seconds
   transitionIn: TransitionType;
   motion?: MotionPreset;
+  effect?: EffectPreset;
+  effectBpm?: number;
   chromaKey?: boolean;
   transform: ClipTransform;
   color: ColorAdjustments;
@@ -164,6 +185,7 @@ export interface TimelineClip {
   ttsPitch?: number;
   ttsRate?: number;
   speakerName?: string;
+  isRealAudioSpeech?: boolean;
 }
 
 export interface Track {

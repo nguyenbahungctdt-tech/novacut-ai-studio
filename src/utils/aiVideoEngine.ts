@@ -32,6 +32,7 @@ export interface EditableScriptScene {
   environment: SceneEnvironment;
   camera: CameraMotion;
   transition: TransitionType;
+  showCharacter: boolean;
   attachedAssetId?: string;
 }
 
@@ -69,28 +70,277 @@ const AUTO_CAMERAS: CameraMotion[] = ['zoom-in', 'pan-right', 'orbit', 'zoom-out
 const AUTO_TRANSITIONS: TransitionType[] = ['fade', 'zoom-in', 'slide-left', 'wipe'];
 
 /**
- * Infers the most realistic visual environment directly from the scene's script text & visual brief.
+ * Matches each scene's script text & visual brief to a rich, recognizable environment with props.
  */
 export function inferEnvironmentFromText(text: string, fallbackIndex: number): SceneEnvironment {
   const lower = text.toLowerCase();
-  if (/đêm|tối|chợ đêm|ánh đèn|neon|phố đêm|bar|night/.test(lower)) return 'neon-night';
+  if (/cà phê|ẩm thực|đặc sản|quán|món|ăn uống|nóng hổi|coffee|food/.test(lower)) return 'cafe-food';
+  if (/chuyên gia|podcast|phân tích|phòng thu|chi phí|kinh nghiệm|studio/.test(lower)) return 'studio-podcast';
+  if (/săn mây|biển mây|đỉnh núi|cao nguyên|bình minh|mountain/.test(lower)) return 'mountain-mist';
+  if (/thác|suối|rừng|cây xanh|đại ngàn|hoang sơ|waterfall|forest/.test(lower)) return 'forest-waterfall';
+  if (/đêm|tối|chợ đêm|ánh đèn|neon|phố đêm|night/.test(lower)) return 'neon-night';
   if (/sao|đêm khuya|trăng|bầu trời đêm|star/.test(lower)) return 'starlight-ridge';
-  if (/biển|sóng|vịnh|đảo|bãi cát|ocean|beach/.test(lower)) return 'ocean-waves';
-  if (/hồ|bình minh|sáng sớm|nắng sớm|sunrise/.test(lower)) return 'sunrise-bay';
+  if (/biển|sóng|vịnh|đảo|thuyền|hồ|chèo|ocean|bay|lake/.test(lower)) return 'sunrise-bay';
   if (/hoàng hôn|chiều tà|nắng chiều|thành phố|sài gòn|sunset|city/.test(lower)) return 'golden-city';
-  if (/rừng|thác|suối|cây xanh|cà phê|ẩm thực|forest/.test(lower)) return 'forest-light';
-  if (/núi|mây|săn mây|đèo|cao nguyên|đại ngàn|mountain/.test(lower)) return 'mountain-mist';
+  if (/núi|mây|đèo/.test(lower)) return 'mountain-mist';
 
   const cycle: SceneEnvironment[] = [
-    'sunrise-bay',
     'mountain-mist',
-    'forest-light',
-    'ocean-waves',
+    'sunrise-bay',
+    'forest-waterfall',
+    'cafe-food',
+    'studio-podcast',
     'golden-city',
     'neon-night',
     'starlight-ridge',
   ];
   return cycle[fallbackIndex % cycle.length];
+}
+
+function getCharacterAppearance(voiceId?: string, gender?: 'female' | 'male' | 'child') {
+  const id = voiceId || 'mc-nu-bac';
+  const paletteMap: Record<
+    string,
+    {
+      skin: string;
+      skinShadow: string;
+      hair: string;
+      outfit: string;
+      outfitAccent: string;
+      hasGlasses?: boolean;
+      hairStyle: 'long' | 'bob' | 'short' | 'silver' | 'cap';
+    }
+  > = {
+    'mc-nu-bac': { skin: '#f5cfa8', skinShadow: '#d9a77c', hair: '#1d181a', outfit: '#0e7490', outfitAccent: '#00d4c8', hairStyle: 'long' },
+    'mc-nam-bac': { skin: '#ecc098', skinShadow: '#c9976c', hair: '#1b1d24', outfit: '#1e293b', outfitAccent: '#f59e0b', hairStyle: 'short' },
+    'mc-nu-nam': { skin: '#f7d3b0', skinShadow: '#dba87d', hair: '#3b2417', outfit: '#be123c', outfitAccent: '#fda4af', hairStyle: 'bob' },
+    'mc-nam-nam': { skin: '#e8b990', skinShadow: '#c79367', hair: '#18181b', outfit: '#0369a1', outfitAccent: '#38bdf8', hairStyle: 'short' },
+    'chuyen-gia': { skin: '#e6ba95', skinShadow: '#c4946d', hair: '#27272a', outfit: '#064e3b', outfitAccent: '#10b981', hasGlasses: true, hairStyle: 'short' },
+    'tiktok-trend': { skin: '#fae0c3', skinShadow: '#dfb48a', hair: '#5c2d16', outfit: '#e11d48', outfitAccent: '#fde047', hairStyle: 'bob' },
+    'ke-chuyen': { skin: '#dfb18c', skinShadow: '#b88964', hair: '#cbd5e1', outfit: '#78350f', outfitAccent: '#f59e0b', hasGlasses: true, hairStyle: 'silver' },
+    'thieu-nhi': { skin: '#f8d8ba', skinShadow: '#d9ae89', hair: '#1e1b18', outfit: '#d97706', outfitAccent: '#fde047', hairStyle: 'cap' },
+    'en-alex': { skin: '#f2c8a4', skinShadow: '#cfa078', hair: '#452b18', outfit: '#1e3a8a', outfitAccent: '#60a5fa', hairStyle: 'short' },
+    'en-emma': { skin: '#f8d5b8', skinShadow: '#d6aa87', hair: '#7c4a1d', outfit: '#0f766e', outfitAccent: '#2dd4bf', hairStyle: 'long' },
+  };
+  if (paletteMap[id]) return paletteMap[id];
+  return gender === 'male' ? paletteMap['mc-nam-bac'] : gender === 'child' ? paletteMap['thieu-nhi'] : paletteMap['mc-nu-bac'];
+}
+
+/**
+ * Draws a rich, cinematic animated character with breathing motion, blinking eyes,
+ * real lip-sync mouth movement when speaking, rim lighting, and distinct outfit/hair/accessories.
+ */
+function drawAnimatedCharacter(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  baseY: number,
+  scale: number,
+  voiceId: string | undefined,
+  gender: 'female' | 'male' | 'child' | undefined,
+  t: number,
+  isSpeaking: boolean,
+  facing: 1 | -1
+) {
+  const look = getCharacterAppearance(voiceId, gender);
+  const breatheY = Math.sin(t * 2.2) * 3.5;
+  const headTilt = isSpeaking ? Math.sin(t * 3.4) * 0.045 : Math.sin(t * 1.1) * 0.02;
+  const blink = (t % 3.8) > 3.66;
+  const mouthOpen = isSpeaking ? Math.max(0.08, Math.abs(Math.sin(t * 13.5) * Math.cos(t * 5.2))) : 0.05;
+  const sizeMul = gender === 'child' ? 0.82 : 1;
+
+  ctx.save();
+  ctx.translate(x, baseY + breatheY);
+  ctx.scale(scale * sizeMul * facing, scale * sizeMul);
+
+  // Soft cinematic ground/depth shadow halo behind character
+  const rimGrad = ctx.createRadialGradient(0, -140, 20, 0, -140, 170);
+  rimGrad.addColorStop(0, `${look.outfitAccent}35`);
+  rimGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = rimGrad;
+  ctx.beginPath();
+  ctx.arc(0, -140, 170, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Back hair layer for long/bob hairstyles
+  if (look.hairStyle === 'long' || look.hairStyle === 'bob') {
+    ctx.fillStyle = look.hair;
+    ctx.beginPath();
+    const hairLen = look.hairStyle === 'long' ? -55 : -115;
+    ctx.ellipse(0, -165, 58, 72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(-56, -185, 112, Math.abs(hairLen - -185), 28);
+    ctx.fill();
+  }
+
+  // Torso / Jacket / Outfit with gradient lighting
+  const bodyGrad = ctx.createLinearGradient(-75, -135, 75, 40);
+  bodyGrad.addColorStop(0, look.outfit);
+  bodyGrad.addColorStop(1, '#0d1117');
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.moveTo(-78, 30);
+  ctx.quadraticCurveTo(-74, -95, -42, -124);
+  ctx.lineTo(42, -124);
+  ctx.quadraticCurveTo(74, -95, 78, 30);
+  ctx.closePath();
+  ctx.fill();
+
+  // Rim light edge on shoulder
+  ctx.strokeStyle = `${look.outfitAccent}88`;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Shirt collar / scarf accent
+  ctx.fillStyle = look.outfitAccent;
+  ctx.beginPath();
+  ctx.moveTo(-24, -124);
+  ctx.lineTo(0, -86);
+  ctx.lineTo(24, -124);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle speaking hand gesture
+  if (isSpeaking) {
+    const waveY = -52 + Math.sin(t * 4.5) * 10;
+    const waveX = 56 + Math.cos(t * 3.1) * 6;
+    ctx.fillStyle = look.outfit;
+    ctx.beginPath();
+    ctx.ellipse(waveX - 6, waveY + 20, 16, 30, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = look.skin;
+    ctx.beginPath();
+    ctx.arc(waveX + 4, waveY - 2, 13, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Neck
+  ctx.fillStyle = look.skinShadow;
+  ctx.beginPath();
+  ctx.roundRect(-16, -152, 32, 34, 10);
+  ctx.fill();
+
+  // Head group with subtle tilt
+  ctx.save();
+  ctx.translate(0, -188);
+  ctx.rotate(headTilt);
+
+  // Ears
+  ctx.fillStyle = look.skinShadow;
+  ctx.beginPath();
+  ctx.arc(-44, 2, 9, 0, Math.PI * 2);
+  ctx.arc(44, 2, 9, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Face oval with soft 3D shading
+  const faceGrad = ctx.createRadialGradient(-12, -10, 6, 0, 0, 56);
+  faceGrad.addColorStop(0, look.skin);
+  faceGrad.addColorStop(1, look.skinShadow);
+  ctx.fillStyle = faceGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 44, 52, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Soft blush cheeks
+  ctx.fillStyle = 'rgba(244, 114, 128, 0.18)';
+  ctx.beginPath();
+  ctx.ellipse(-22, 12, 9, 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(22, 12, 9, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eyebrows
+  ctx.strokeStyle = look.hair;
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  const browLift = isSpeaking ? -2 * mouthOpen : 0;
+  ctx.beginPath();
+  ctx.moveTo(-26, -17 + browLift);
+  ctx.quadraticCurveTo(-17, -21 + browLift, -8, -17 + browLift);
+  ctx.moveTo(8, -17 + browLift);
+  ctx.quadraticCurveTo(17, -21 + browLift, 26, -17 + browLift);
+  ctx.stroke();
+
+  // Eyes (blinking!)
+  if (blink) {
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-24, -4);
+    ctx.lineTo(-10, -4);
+    ctx.moveTo(10, -4);
+    ctx.lineTo(24, -4);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(-17, -4, 8, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(17, -4, 8, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#18181b';
+    ctx.beginPath();
+    ctx.arc(-16, -4, 4.2, 0, Math.PI * 2);
+    ctx.arc(18, -4, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    // Eye sparkle
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-14.5, -5.5, 1.6, 0, Math.PI * 2);
+    ctx.arc(19.5, -5.5, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Optional glasses for Expert / Storyteller
+  if (look.hasGlasses) {
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2.2;
+    ctx.strokeRect(-29, -12, 23, 15);
+    ctx.strokeRect(6, -12, 23, 15);
+    ctx.beginPath();
+    ctx.moveTo(-6, -5);
+    ctx.lineTo(6, -5);
+    ctx.stroke();
+  }
+
+  // Nose
+  ctx.strokeStyle = 'rgba(130, 82, 50, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(1, -2);
+  ctx.lineTo(4, 10);
+  ctx.lineTo(-1, 12);
+  ctx.stroke();
+
+  // Animated Lip-Sync Mouth!
+  ctx.fillStyle = '#8b2635';
+  ctx.beginPath();
+  const mouthH = 2.5 + mouthOpen * 11;
+  ctx.ellipse(0, 24, 12, mouthH, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (mouthOpen > 0.35) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-7, 24 - mouthH + 1, 14, 3);
+  }
+
+  // Front hair / bangs / cap
+  ctx.fillStyle = look.hair;
+  ctx.beginPath();
+  ctx.arc(0, -14, 47, Math.PI * 1.04, Math.PI * 1.96);
+  ctx.quadraticCurveTo(22, -32, 0, -28);
+  ctx.quadraticCurveTo(-24, -22, -46, -14);
+  ctx.closePath();
+  ctx.fill();
+
+  if (look.hairStyle === 'cap') {
+    ctx.fillStyle = look.outfit;
+    ctx.beginPath();
+    ctx.arc(0, -18, 48, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = look.outfitAccent;
+    ctx.fillRect(-46, -24, 96, 8);
+  }
+
+  ctx.restore(); // end head
+  ctx.restore();
 }
 
 function getScenePalette(style: AiVideoStyle, env: SceneEnvironment) {
@@ -105,7 +355,45 @@ function getScenePalette(style: AiVideoStyle, env: SceneEnvironment) {
       mountainNear: '#08121c',
       waterColor: '#071724',
       particleColor: '#38bdf8',
-      fogColor: 'rgba(0, 212, 200, 0.08)',
+    };
+  }
+  if (env === 'cafe-food') {
+    return {
+      skyTop: '#1f1510',
+      skyBottom: '#4a2e1d',
+      sunColor: '#fde68a',
+      accent1: '#f59e0b',
+      accent2: '#fb923c',
+      mountainFar: '#2e1d14',
+      mountainNear: '#1a110c',
+      waterColor: '#261811',
+      particleColor: '#fef3c7',
+    };
+  }
+  if (env === 'studio-podcast') {
+    return {
+      skyTop: '#0b111b',
+      skyBottom: '#162436',
+      sunColor: '#38bdf8',
+      accent1: '#00d4c8',
+      accent2: '#f59e0b',
+      mountainFar: '#121b29',
+      mountainNear: '#0a0f17',
+      waterColor: '#0e1522',
+      particleColor: '#7dd3fc',
+    };
+  }
+  if (env === 'forest-waterfall' || env === 'forest-light' || style === 'documentary') {
+    return {
+      skyTop: '#071d18',
+      skyBottom: '#1a5c4d',
+      sunColor: '#ecfccb',
+      accent1: '#10b981',
+      accent2: '#38bdf8',
+      mountainFar: '#0f3d33',
+      mountainNear: '#09241e',
+      waterColor: '#0b3830',
+      particleColor: '#bbf7d0',
     };
   }
   if (style === 'anime' || env === 'golden-city') {
@@ -119,7 +407,6 @@ function getScenePalette(style: AiVideoStyle, env: SceneEnvironment) {
       mountainNear: '#1e1419',
       waterColor: '#2c1d24',
       particleColor: '#fef08a',
-      fogColor: 'rgba(251, 191, 36, 0.12)',
     };
   }
   if (env === 'sunrise-bay' || env === 'ocean-waves') {
@@ -133,35 +420,6 @@ function getScenePalette(style: AiVideoStyle, env: SceneEnvironment) {
       mountainNear: '#0d2e36',
       waterColor: '#0c3e4a',
       particleColor: '#a7f3d0',
-      fogColor: 'rgba(252, 211, 77, 0.09)',
-    };
-  }
-  if (env === 'forest-light' || style === 'documentary') {
-    return {
-      skyTop: '#071d18',
-      skyBottom: '#1a5c4d',
-      sunColor: '#ecfccb',
-      accent1: '#10b981',
-      accent2: '#38bdf8',
-      mountainFar: '#0f3d33',
-      mountainNear: '#09241e',
-      waterColor: '#0b2e26',
-      particleColor: '#bbf7d0',
-      fogColor: 'rgba(167, 243, 208, 0.1)',
-    };
-  }
-  if (env === 'starlight-ridge' || style === 'dreamscape') {
-    return {
-      skyTop: '#050e1c',
-      skyBottom: '#153a57',
-      sunColor: '#e0f2fe',
-      accent1: '#2dd4bf',
-      accent2: '#fbbf24',
-      mountainFar: '#0c243a',
-      mountainNear: '#071524',
-      waterColor: '#091f30',
-      particleColor: '#e0f2fe',
-      fogColor: 'rgba(125, 211, 252, 0.09)',
     };
   }
   return {
@@ -174,15 +432,13 @@ function getScenePalette(style: AiVideoStyle, env: SceneEnvironment) {
     mountainNear: '#0d1c24',
     waterColor: '#102630',
     particleColor: '#7dd3fc',
-    fogColor: 'rgba(255, 255, 255, 0.08)',
   };
 }
 
 /**
- * Photorealistic 60fps Cinema Scene Renderer supporting:
- * - Real moving video clips & high-res photography attached to scenes
- * - Volumetric sunbeams / crepuscular light shafts, aerial perspective haze, specular water ripples
- * - Subtle cinema film grain, anamorphic lens flare, dynamic character speaker indicator
+ * Renders a complete script-accurate AI video scene featuring:
+ * 1) Real attached video/photo OR rich script-matched scenery with props (wooden boat, waterfall, cafe steam, studio mics, lanterns, sea of clouds)
+ * 2) Animated expressive AI character(s) with blinking eyes, gestures, and lip-sync speaking!
  */
 export function renderAiSceneFrame(
   ctx: CanvasRenderingContext2D,
@@ -205,7 +461,7 @@ export function renderAiSceneFrame(
 
   ctx.save();
 
-  // Base atmospheric sky gradient
+  // Base sky
   const sky = ctx.createLinearGradient(0, 0, 0, H);
   sky.addColorStop(0, palette.skyTop);
   sky.addColorStop(0.58, palette.skyBottom);
@@ -213,25 +469,23 @@ export function renderAiSceneFrame(
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, H);
 
-  // Smooth cinema camera rig
-  let camScale = 1.05;
+  // Camera movement rig
+  let camScale = 1.04;
   let camX = 0;
   let camY = 0;
-  if (scene.camera === 'zoom-in') {
-    camScale = 1.0 + 0.15 * progress;
-  } else if (scene.camera === 'zoom-out') {
-    camScale = 1.16 - 0.14 * progress;
-  } else if (scene.camera === 'pan-right') {
-    camScale = 1.13;
-    camX = (progress - 0.5) * W * 0.09;
-  } else if (scene.camera === 'orbit') {
+  if (scene.camera === 'zoom-in') camScale = 1.0 + 0.12 * progress;
+  else if (scene.camera === 'zoom-out') camScale = 1.14 - 0.12 * progress;
+  else if (scene.camera === 'pan-right') {
     camScale = 1.1;
-    camX = Math.sin(progress * Math.PI * 2) * W * 0.035;
-    camY = Math.cos(progress * Math.PI * 2) * H * 0.022;
+    camX = (progress - 0.5) * W * 0.07;
+  } else if (scene.camera === 'orbit') {
+    camScale = 1.08;
+    camX = Math.sin(progress * Math.PI * 2) * W * 0.03;
+    camY = Math.cos(progress * Math.PI * 2) * H * 0.018;
   } else if (scene.camera === 'handheld') {
-    camScale = 1.07;
-    camX = Math.sin(t * 2.0) * 6 + Math.cos(t * 4.1) * 2.5;
-    camY = Math.cos(t * 1.7) * 4.5;
+    camScale = 1.05;
+    camX = Math.sin(t * 2.0) * 5;
+    camY = Math.cos(t * 1.7) * 3.5;
   }
 
   ctx.save();
@@ -244,11 +498,9 @@ export function renderAiSceneFrame(
       (refMedia instanceof HTMLVideoElement && refMedia.videoWidth > 0));
 
   if (hasValidRef && refMedia) {
-    // Render real attached Video footage OR Photo with live cinematic lighting
-    const natW =
-      refMedia instanceof HTMLVideoElement ? refMedia.videoWidth : refMedia.naturalWidth;
-    const natH =
-      refMedia instanceof HTMLVideoElement ? refMedia.videoHeight : refMedia.naturalHeight;
+    // Draw attached real photo/video footage as backdrop
+    const natW = refMedia instanceof HTMLVideoElement ? refMedia.videoWidth : refMedia.naturalWidth;
+    const natH = refMedia instanceof HTMLVideoElement ? refMedia.videoHeight : refMedia.naturalHeight;
     const fit = Math.max(W / natW, H / natH);
     const dw = natW * fit;
     const dh = natH * fit;
@@ -257,204 +509,344 @@ export function renderAiSceneFrame(
     } catch {
       // frame buffering
     }
-
-    // Subtle volumetric sunbeam + anamorphic flare sweep (photorealistic depth)
-    const sweepX = -W * 0.42 + progress * W * 0.84;
-    const flare = ctx.createRadialGradient(sweepX, -H * 0.25, 8, sweepX, -H * 0.25, W * 0.52);
-    flare.addColorStop(0, `${palette.sunColor}33`);
-    flare.addColorStop(0.45, `${palette.accent1}14`);
+    // Subtle sunbeam sweep
+    const sweepX = -W * 0.4 + progress * W * 0.8;
+    const flare = ctx.createRadialGradient(sweepX, -H * 0.25, 10, sweepX, -H * 0.25, W * 0.5);
+    flare.addColorStop(0, `${palette.sunColor}30`);
     flare.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.globalCompositeOperation = 'screen';
     ctx.fillStyle = flare;
     ctx.fillRect(-W / 2, -H / 2, W, H);
     ctx.globalCompositeOperation = 'source-over';
-  } else {
-    // Realistic multi-plane atmospheric cinema scenery matching script environment
-    const horizonY = H * 0.06;
+  } else if (scene.environment === 'cafe-food') {
+    // Cozy Highland Cafe + Steaming Coffee & Hanging Warm Lanterns!
+    // Panoramic sunrise mountain window behind
+    ctx.fillStyle = '#334e5e';
+    ctx.fillRect(-W * 0.44, -H * 0.42, W * 0.88, H * 0.52);
+    const winGrad = ctx.createLinearGradient(0, -H * 0.42, 0, H * 0.1);
+    winGrad.addColorStop(0, '#f59e0b55');
+    winGrad.addColorStop(1, '#1e3a4c');
+    ctx.fillStyle = winGrad;
+    ctx.fillRect(-W * 0.44, -H * 0.42, W * 0.88, H * 0.52);
 
-    // 1) Stars for night / starlight scenes
-    if (scene.environment === 'starlight-ridge' || scene.environment === 'neon-night') {
-      for (let i = 0; i < 60; i++) {
-        const sx = (rand() - 0.5) * W * 1.1;
-        const sy = -H * 0.5 + rand() * H * 0.52;
-        const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(t * (1.2 + rand() * 2) + i));
-        ctx.fillStyle = `rgba(240, 249, 255, ${twinkle * 0.75})`;
-        ctx.beginPath();
-        ctx.arc(sx, sy, 0.8 + rand() * 1.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
+    // Warm Edison lanterns hanging from ceiling
+    for (let l = -2; l <= 2; l++) {
+      const lx = l * W * 0.18;
+      const ly = -H * 0.28 + Math.abs(l) * 12;
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(lx, -H * 0.5);
+      ctx.lineTo(lx, ly);
+      ctx.stroke();
+      const glow = ctx.createRadialGradient(lx, ly, 4, lx, ly, 65);
+      glow.addColorStop(0, 'rgba(253, 224, 71, 0.9)');
+      glow.addColorStop(0.4, 'rgba(245, 158, 11, 0.35)');
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 9, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // 2) Celestial sun/moon + volumetric scattering
-    const sunX = (scene.sceneIndex % 2 === 0 ? -0.16 : 0.16) * W + (progress - 0.5) * W * 0.05;
-    const sunY = -H * 0.13 - Math.sin(progress * Math.PI) * H * 0.035;
-    const halo = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, W * 0.44);
+    // Wooden foreground table
+    const tableGrad = ctx.createLinearGradient(0, H * 0.18, 0, H * 0.5);
+    tableGrad.addColorStop(0, '#5c3a21');
+    tableGrad.addColorStop(1, '#26170d');
+    ctx.fillStyle = tableGrad;
+    ctx.fillRect(-W / 2, H * 0.18, W, H * 0.34);
+
+    // Steaming Vietnamese coffee mug on the table
+    const cupX = W * 0.16;
+    const cupY = H * 0.22;
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.roundRect(cupX - 24, cupY - 26, 48, 44, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cupX + 26, cupY - 4, 11, -Math.PI / 2, Math.PI / 2);
+    ctx.stroke();
+    // Rising animated steam wisps
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 3;
+    for (let st = 0; st < 3; st++) {
+      const sx = cupX - 10 + st * 10;
+      ctx.beginPath();
+      for (let sy = 0; sy < 52; sy += 6) {
+        const wave = Math.sin(t * 3.5 + sy * 0.15 + st) * 6;
+        if (sy === 0) ctx.moveTo(sx + wave, cupY - 30 - sy);
+        else ctx.lineTo(sx + wave, cupY - 30 - sy);
+      }
+      ctx.stroke();
+    }
+  } else if (scene.environment === 'studio-podcast') {
+    // Pro Broadcast Podcast Studio with acoustic panels & glowing condenser mics!
+    ctx.fillStyle = '#0e1522';
+    ctx.fillRect(-W / 2, -H / 2, W, H);
+    // Acoustic wall slats with teal/amber studio rim bars
+    for (let x = -W / 2; x < W / 2; x += 48) {
+      ctx.fillStyle = 'rgba(255,255,255,0.03)';
+      ctx.fillRect(x, -H / 2, 22, H * 0.72);
+    }
+    // Glowing neon studio accent tubes
+    ctx.fillStyle = '#00d4c8';
+    ctx.fillRect(-W * 0.36, -H * 0.32, 6, H * 0.42);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(W * 0.36, -H * 0.32, 6, H * 0.42);
+    // Studio desk
+    ctx.fillStyle = '#1a2232';
+    ctx.fillRect(-W / 2, H * 0.22, W, H * 0.3);
+    // Condenser mic arm
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.28, H * 0.34);
+    ctx.lineTo(W * 0.14, H * 0.1);
+    ctx.stroke();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.roundRect(W * 0.11, H * 0.04, 24, 38, 12);
+    ctx.fill();
+    ctx.fillStyle = '#00d4c8';
+    ctx.fillRect(W * 0.11, H * 0.11, 24, 3);
+  } else if (scene.environment === 'forest-waterfall') {
+    // Lush Forest + Animated Cascading Waterfall + Rising Mist!
+    // Mountain cliff behind waterfall
+    ctx.fillStyle = '#0e362e';
+    ctx.beginPath();
+    ctx.moveTo(-W / 2, H / 2);
+    ctx.lineTo(-W / 2, -H * 0.18);
+    ctx.lineTo(W * 0.08, -H * 0.22);
+    ctx.lineTo(W * 0.26, H * 0.14);
+    ctx.lineTo(W / 2, -H * 0.14);
+    ctx.lineTo(W / 2, H / 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Animated white cascading waterfall stream
+    const wfX = W * 0.06;
+    const wfW = W * 0.12;
+    const wfGrad = ctx.createLinearGradient(wfX, -H * 0.2, wfX, H * 0.24);
+    wfGrad.addColorStop(0, 'rgba(224, 247, 250, 0.92)');
+    wfGrad.addColorStop(1, 'rgba(167, 243, 208, 0.72)');
+    ctx.fillStyle = wfGrad;
+    ctx.fillRect(wfX - wfW / 2, -H * 0.2, wfW, H * 0.44);
+    // Moving falling water streaks
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 3;
+    for (let st = 0; st < 7; st++) {
+      const sx = wfX - wfW * 0.4 + st * (wfW * 0.13);
+      const sy = -H * 0.2 + (((t * 180 + st * 47) % (H * 0.42)));
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx, Math.min(H * 0.24, sy + 42));
+      ctx.stroke();
+    }
+    // Emerald pool & rising mist puffs
+    ctx.fillStyle = '#0c4a42';
+    ctx.fillRect(-W / 2, H * 0.22, W, H * 0.3);
+    for (let m = 0; m < 6; m++) {
+      const mx = wfX + Math.sin(t * 1.4 + m) * wfW * 0.7;
+      const my = H * 0.22 - Math.abs(Math.sin(t * 1.1 + m * 1.3)) * 28;
+      const mg = ctx.createRadialGradient(mx, my, 4, mx, my, 48);
+      mg.addColorStop(0, 'rgba(236, 253, 245, 0.45)');
+      mg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.arc(mx, my, 48, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // Rich Scenic Landscape (Mountain Sea of Clouds / Sunrise Bay with Boat / Night Market / Golden City)
+    const horizonY = H * 0.06;
+
+    // Celestial orb + sunbeams
+    const sunX = (scene.sceneIndex % 2 === 0 ? -0.14 : 0.16) * W + (progress - 0.5) * W * 0.04;
+    const sunY = -H * 0.14;
+    const halo = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, W * 0.4);
     halo.addColorStop(0, `${palette.sunColor}cc`);
-    halo.addColorStop(0.22, `${palette.accent2}44`);
-    halo.addColorStop(0.6, `${palette.accent1}14`);
+    halo.addColorStop(0.35, `${palette.accent2}38`);
     halo.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = halo;
     ctx.fillRect(-W / 2, -H / 2, W, H);
 
-    // Volumetric god-rays
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-    for (let r = 0; r < 5; r++) {
-      const angle = -0.35 + r * 0.18 + Math.sin(t * 0.35 + r) * 0.03;
-      ctx.save();
-      ctx.translate(sunX, sunY);
-      ctx.rotate(angle);
-      const rayGrad = ctx.createLinearGradient(0, 0, 0, H * 0.75);
-      rayGrad.addColorStop(0, `${palette.sunColor}22`);
-      rayGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = rayGrad;
-      ctx.beginPath();
-      ctx.moveTo(-12, 0);
-      ctx.lineTo(12, 0);
-      ctx.lineTo(W * 0.08, H * 0.75);
-      ctx.lineTo(-W * 0.08, H * 0.75);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.restore();
-
-    // 3) Layered drifting mist / clouds
-    for (let c = 0; c < 6; c++) {
-      const cx = ((-0.6 + ((c * 0.24 + t * 0.012) % 1.4)) - 0.1) * W;
-      const cy = -H * (0.28 - c * 0.045);
-      const cw = W * (0.2 + (c % 3) * 0.08);
-      const ch = H * 0.045;
-      const cGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, cw * 0.65);
-      cGrad.addColorStop(0, palette.fogColor);
-      cGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = cGrad;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, cw, ch, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 4) City buildings for neon-night / golden-city OR organic layered mountains/karsts
+    // Layered mountains OR city skyline
     if (scene.environment === 'neon-night' || scene.environment === 'golden-city') {
-      const buildingCount = 26;
-      const bStep = (W * 1.15) / buildingCount;
-      for (let b = 0; b < buildingCount; b++) {
-        const bx = -W * 0.58 + b * bStep;
+      const count = 22;
+      const bStep = (W * 1.1) / count;
+      for (let b = 0; b < count; b++) {
+        const bx = -W * 0.55 + b * bStep;
         const bh = H * (0.14 + rand() * 0.34);
-        const bw = bStep * (0.72 + rand() * 0.34);
+        const bw = bStep * 0.85;
         ctx.fillStyle = b % 2 === 0 ? palette.mountainFar : palette.mountainNear;
         ctx.fillRect(bx, horizonY + H * 0.14 - bh, bw, bh);
-        // Subtle glowing window bokeh
-        const rows = Math.floor(bh / 18);
-        for (let rw = 1; rw < rows; rw += 2) {
+        for (let rw = 1; rw < Math.floor(bh / 18); rw += 2) {
           if (rand() > 0.45) {
-            ctx.fillStyle = rand() > 0.5 ? `${palette.accent1}66` : `${palette.accent2}66`;
+            ctx.fillStyle = rand() > 0.5 ? `${palette.accent1}77` : `${palette.accent2}77`;
             ctx.fillRect(bx + 5, horizonY + H * 0.14 - bh + rw * 16, bw - 10, 3);
           }
         }
       }
+      // Swaying glowing lanterns for Night Market
+      if (scene.environment === 'neon-night') {
+        for (let l = -3; l <= 3; l++) {
+          const lx = l * W * 0.14 + Math.sin(t * 2 + l) * 4;
+          const ly = -H * 0.3 + Math.abs(l) * 8;
+          ctx.fillStyle = l % 2 === 0 ? '#f59e0b' : '#f43f5e';
+          ctx.beginPath();
+          ctx.ellipse(lx, ly, 12, 16, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     } else {
-      const drawTerrain = (
-        baseY: number,
-        amp: number,
-        freq: number,
-        phase: number,
-        fill: string,
-        mistAlpha: number
-      ) => {
+      const drawRidge = (baseY: number, amp: number, freq: number, phase: number, fill: string) => {
         ctx.beginPath();
         ctx.moveTo(-W / 2 - 40, H / 2);
         for (let x = -W / 2 - 40; x <= W / 2 + 40; x += 14) {
           const y =
             baseY -
             Math.abs(Math.sin(x * freq + phase)) * amp -
-            Math.sin(x * freq * 2.4 + phase * 1.3) * (amp * 0.28) -
-            Math.cos(x * freq * 5.1 + phase) * (amp * 0.08);
+            Math.sin(x * freq * 2.3 + phase) * (amp * 0.25);
           ctx.lineTo(x, y);
         }
         ctx.lineTo(W / 2 + 40, H / 2);
         ctx.closePath();
         ctx.fillStyle = fill;
         ctx.fill();
-
-        // Aerial perspective valley mist band
-        if (mistAlpha > 0) {
-          const mist = ctx.createLinearGradient(0, baseY - amp * 0.4, 0, baseY + H * 0.12);
-          mist.addColorStop(0, 'rgba(255,255,255,0)');
-          mist.addColorStop(0.55, `rgba(220,245,248,${mistAlpha})`);
-          mist.addColorStop(1, 'rgba(255,255,255,0)');
-          ctx.fillStyle = mist;
-          ctx.fillRect(-W / 2, baseY - amp * 0.4, W, H * 0.25);
-        }
       };
+      drawRidge(horizonY + H * 0.02, H * 0.22, 0.0038, t * 0.04 + scene.sceneIndex, palette.mountainFar);
+      drawRidge(horizonY + H * 0.09, H * 0.15, 0.0052, t * 0.09 + scene.sceneIndex * 1.7, palette.mountainNear);
 
-      const pFar = t * 0.05 + scene.sceneIndex * 1.1;
-      const pMid = t * 0.09 + scene.sceneIndex * 1.9;
-      const pNear = t * 0.15 + scene.sceneIndex * 2.7;
-      drawTerrain(horizonY + H * 0.01, H * 0.22, 0.0036, pFar, palette.mountainFar, 0.12);
-      drawTerrain(horizonY + H * 0.07, H * 0.17, 0.0049, pMid, palette.mountainNear, 0.08);
-      drawTerrain(horizonY + H * 0.13, H * 0.11, 0.0064, pNear, palette.skyTop, 0.04);
+      // Rolling Sea of Clouds for Mountain Mist (Săn Mây Dakken!)
+      if (scene.environment === 'mountain-mist') {
+        for (let c = 0; c < 10; c++) {
+          const cx = ((-0.65 + ((c * 0.16 + t * 0.022) % 1.4))) * W;
+          const cy = horizonY + H * 0.12 + (c % 3) * 16;
+          const cg = ctx.createRadialGradient(cx, cy, 8, cx, cy, W * 0.18);
+          cg.addColorStop(0, 'rgba(240, 249, 255, 0.45)');
+          cg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, W * 0.18, H * 0.07, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
-    // 5) Water reflections & specular ripples
+    // Water + Animated Wooden Boat for Bay/Lake scenes
     const waterY = horizonY + H * 0.13;
-    const waterGrad = ctx.createLinearGradient(0, waterY, 0, H / 2);
-    waterGrad.addColorStop(0, palette.waterColor);
-    waterGrad.addColorStop(1, palette.skyTop);
-    ctx.fillStyle = waterGrad;
+    ctx.fillStyle = palette.waterColor;
     ctx.fillRect(-W / 2, waterY, W, H / 2 - waterY);
-
-    ctx.save();
-    for (let r = 0; r < 14; r++) {
-      const ry = waterY + 10 + r * ((H / 2 - waterY - 10) / 14);
-      const rw = (W * 0.06 + r * 15) * (0.75 + 0.25 * Math.sin(t * 2.1 + r));
-      const rx = sunX + Math.sin(t * 1.4 + r * 0.85) * 16;
-      ctx.strokeStyle = `${palette.sunColor}${r < 5 ? '55' : '30'}`;
-      ctx.lineWidth = r < 4 ? 2.2 : 1.4;
+    for (let r = 0; r < 10; r++) {
+      const ry = waterY + 12 + r * ((H / 2 - waterY - 12) / 10);
+      const rw = (W * 0.06 + r * 14) * (0.8 + 0.2 * Math.sin(t * 2 + r));
+      ctx.strokeStyle = `${palette.sunColor}44`;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(rx - rw / 2, ry);
-      ctx.lineTo(rx + rw / 2, ry);
+      ctx.moveTo(sunX - rw / 2, ry);
+      ctx.lineTo(sunX + rw / 2, ry);
       ctx.stroke();
     }
-    ctx.restore();
+
+    if (scene.environment === 'sunrise-bay' || scene.environment === 'ocean-waves') {
+      const boatX = -W * 0.15 + progress * W * 0.38;
+      const boatY = waterY + H * 0.09 + Math.sin(t * 2.6) * 3;
+      ctx.save();
+      ctx.translate(boatX, boatY);
+      ctx.fillStyle = '#451a03';
+      ctx.beginPath();
+      ctx.moveTo(-42, 0);
+      ctx.lineTo(42, 0);
+      ctx.lineTo(28, 14);
+      ctx.lineTo(-28, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(-16, -16, 28, 16);
+      ctx.restore();
+    }
   }
 
   ctx.restore(); // end camera rig
 
-  // Atmospheric depth-of-field bokeh & dust particles
-  ctx.save();
-  for (let i = 0; i < 28; i++) {
-    const baseX = rand() * W;
-    const baseY = rand() * H;
-    const r = 1.1 + rand() * 3.2;
-    const vx = (rand() - 0.5) * 22;
-    const vy = -6 - rand() * 16;
-    const baseA = 0.12 + rand() * 0.35;
-    const px = ((baseX + vx * t) % W + W) % W;
-    const py = ((baseY + vy * t) % H + H) % H;
-    ctx.globalAlpha = baseA * (0.65 + 0.35 * Math.sin(t * 2.4 + i));
-    ctx.fillStyle = palette.particleColor;
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
+  // === RENDER ANIMATED CHARACTER(S) RIGHT IN THE SCENE! ===
+  if (scene.showCharacter !== false && scene.speakerName) {
+    const charScale = Math.min(W, H) / 720;
+    const pose = scene.characterPose || (scene.sceneIndex % 2 === 0 ? 'host-left' : 'host-right');
+    const speakingNow = progress > 0.04 && progress < 0.94;
 
-  // Character speaker tag badge (shows WHO is speaking in multi-character AI videos!)
+    if (pose === 'duo-dialogue') {
+      // Draw companion listener on opposite side + active speaker in focus
+      drawAnimatedCharacter(
+        ctx,
+        W * 0.74,
+        H * 0.94,
+        charScale * 0.88,
+        scene.speakerGender === 'male' ? 'mc-nu-nam' : 'mc-nam-nam',
+        scene.speakerGender === 'male' ? 'female' : 'male',
+        t + 1.2,
+        false,
+        -1
+      );
+      drawAnimatedCharacter(
+        ctx,
+        W * 0.26,
+        H * 0.96,
+        charScale * 1.0,
+        scene.speakerVoiceId,
+        scene.speakerGender,
+        t,
+        speakingNow,
+        1
+      );
+    } else if (pose === 'host-right') {
+      drawAnimatedCharacter(
+        ctx,
+        W * 0.76,
+        H * 0.97,
+        charScale * 0.98,
+        scene.speakerVoiceId,
+        scene.speakerGender,
+        t,
+        speakingNow,
+        -1
+      );
+    } else {
+      drawAnimatedCharacter(
+        ctx,
+        W * 0.24,
+        H * 0.97,
+        charScale * 0.98,
+        scene.speakerVoiceId,
+        scene.speakerGender,
+        t,
+        speakingNow,
+        1
+      );
+    }
+  }
+
+  // Character speaker badge pill (top-right, never overlaps top-left DAKKEN AI STUDIO badge)
   if (scene.speakerName) {
     const scaleF = Math.min(W, H) / 720;
-    const fontSize = Math.max(13, Math.round(16 * scaleF));
-    const padX = Math.round(14 * scaleF);
-    const padY = Math.round(7 * scaleF);
+    const fontSize = Math.max(13, Math.round(15 * scaleF));
+    const padX = Math.round(13 * scaleF);
+    const padY = Math.round(6 * scaleF);
     ctx.save();
     ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
     const label = `${scene.speakerName}  •  ${scene.sceneTitle}`;
     const textW = ctx.measureText(label).width;
-    const bx = Math.round(24 * scaleF);
-    const by = Math.round(H * 0.14);
-    const bw = textW + padX * 2 + Math.round(12 * scaleF);
+    const bw = Math.min(W * 0.62, textW + padX * 2 + Math.round(12 * scaleF));
     const bh = fontSize + padY * 2;
-    ctx.fillStyle = 'rgba(11, 13, 17, 0.72)';
+    const bx = Math.max(Math.round(20 * scaleF), W - bw - Math.round(22 * scaleF));
+    const by = Math.round(H * 0.055);
+    ctx.fillStyle = 'rgba(11, 13, 17, 0.78)';
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, bh, bh / 2);
     ctx.fill();
@@ -465,26 +857,19 @@ export function renderAiSceneFrame(
     ctx.fillStyle = '#F3F5F8';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillText(label, bx + padX + Math.round(11 * scaleF), by + bh / 2 + 1);
+    ctx.fillText(label, bx + padX + Math.round(11 * scaleF), by + bh / 2 + 1, bw - padX * 2 - 12);
     ctx.restore();
   }
 
   // Cinema vignette
-  const vig = ctx.createRadialGradient(
-    W / 2,
-    H / 2,
-    Math.min(W, H) * 0.34,
-    W / 2,
-    H / 2,
-    Math.max(W, H) * 0.74
-  );
+  const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.34, W / 2, H / 2, Math.max(W, H) * 0.74);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.42)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.4)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
   if (scene.style === 'cinematic' || scene.letterbox) {
-    const barH = Math.round(H * 0.055);
+    const barH = Math.round(H * 0.052);
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, barH);
     ctx.fillRect(0, H - barH, W, barH);
@@ -508,16 +893,16 @@ function buildThumbnailForScene(scene: AiSceneData, refThumbUrl?: string): Promi
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
-        renderAiSceneFrame(ctx, 240, 135, { ...scene, speakerName: undefined }, 1.5, 0.35, img);
+        renderAiSceneFrame(ctx, 240, 135, { ...scene, speakerName: scene.speakerName }, 1.5, 0.35, img);
         resolve(c.toDataURL('image/jpeg', 0.78));
       };
       img.onerror = () => {
-        renderAiSceneFrame(ctx, 240, 135, { ...scene, speakerName: undefined }, 1.5, 0.35, null);
+        renderAiSceneFrame(ctx, 240, 135, scene, 1.5, 0.35, null);
         resolve(c.toDataURL('image/jpeg', 0.78));
       };
       img.src = refThumbUrl;
     } else {
-      renderAiSceneFrame(ctx, 240, 135, { ...scene, speakerName: undefined }, 1.5, 0.35, null);
+      renderAiSceneFrame(ctx, 240, 135, scene, 1.5, 0.35, null);
       resolve(c.toDataURL('image/jpeg', 0.78));
     }
   });
@@ -532,10 +917,6 @@ function computeSceneCount(totalDuration: number): number {
   return 12;
 }
 
-/**
- * Generates an editable multi-character scene-by-scene AI script from any user idea!
- * Uses Gemini / OpenAI if configured, or our built-in Vietnamese Multi-Character Storyboard Director.
- */
 export async function generateAiScriptDraft(opts: {
   idea: string;
   genre: ScriptGenre;
@@ -551,7 +932,6 @@ export async function generateAiScriptDraft(opts: {
   const primaryClause = cleanedTopic.split(/[:–—,\n]/)[0].trim() || cleanedTopic;
   const shortTopic = primaryClause.split(/\s+/).slice(0, 8).join(' ');
 
-  // Distinct character casts per genre so EVERY character genuinely speaks with a different voice!
   const genreCasts: Record<ScriptGenre, string[]> = {
     'travel-dialogue': ['mc-nu-nam', 'mc-nam-nam', 'mc-nu-bac', 'chuyen-gia'],
     'cinema-story': ['mc-nam-bac', 'mc-nu-bac', 'ke-chuyen', 'tiktok-trend'],
@@ -561,7 +941,6 @@ export async function generateAiScriptDraft(opts: {
   };
   const cast = genreCasts[opts.genre];
 
-  // Try Cloud AI Scriptwriter (Gemini / OpenAI) if API key is set
   const aiPrompt = `Bạn là biên kịch & đạo diễn video AI chuyên nghiệp. Hãy viết kịch bản phân cảnh CHI TIẾT cho ý tưởng: "${opts.idea}" (thể loại: ${opts.genre}, tổng thời lượng ${safeDuration} giây, đúng ${sceneCount} phân cảnh).
 Phân bổ luân phiên các nhân vật có voiceId trong danh sách: ${cast.join(', ')}.
 Trả về JSON array gồm đúng ${sceneCount} object có cấu trúc:
@@ -590,12 +969,10 @@ Chỉ trả về JSON thuần, không markdown.`;
           .replace(/```json|```/g, '')
           .trim();
         const parsed = JSON.parse(text);
-        if (Array.isArray(parsed) && parsed.length >= 2) {
-          rawBeats = parsed;
-        }
+        if (Array.isArray(parsed) && parsed.length >= 2) rawBeats = parsed;
       }
     } catch {
-      // fallback to local director
+      // fallback
     }
   } else if (opts.apiSettings.openaiApiKey?.trim()) {
     try {
@@ -616,76 +993,63 @@ Chỉ trả về JSON thuần, không markdown.`;
           .replace(/```json|```/g, '')
           .trim();
         const parsed = JSON.parse(text);
-        if (Array.isArray(parsed) && parsed.length >= 2) {
-          rawBeats = parsed;
-        }
+        if (Array.isArray(parsed) && parsed.length >= 2) rawBeats = parsed;
       }
     } catch {
       // fallback
     }
   }
 
-  // Built-in intelligent multi-character Vietnamese script templates when offline/zero-key
   const localTemplates: { title: string; dialogue: string; visualBrief: string }[] = [
     {
-      title: 'Mở đầu — Chạm khung cảnh đầu tiên',
-      dialogue: `Chào mọi người! Hôm nay tụi mình sẽ đưa bạn khám phá trọn vẹn ${shortTopic} từ góc nhìn chân thật nhất.`,
-      visualBrief: 'Toàn cảnh flycam bình minh nắng sớm, ánh sáng xuyên sương mờ chân thực 4K',
+      title: 'Săn mây bình minh đại ngàn',
+      dialogue: `Chào mọi người! Hôm nay tụi mình sẽ đưa bạn khám phá trọn vẹn ${shortTopic} giữa biển mây bình minh tuyệt đẹp.`,
+      visualBrief: 'Nhân vật dẫn chuyện đứng giữa đồi săn mây bình minh nắng vàng, mây trôi cuộn qua núi',
     },
     {
-      title: 'Đối thoại cảm nhận đầu tiên',
-      dialogue: `Nhìn khung cảnh trước mắt kìa, không khí trong lành và đẹp hơn trên ảnh rất nhiều luôn đó!`,
-      visualBrief: 'Cảnh trung lia máy chậm theo triền núi mây trôi và ánh nắng vàng ấm',
+      title: 'Chèo thuyền trên mặt hồ xanh ngọc',
+      dialogue: `Nhìn mặt hồ trong vắt và con thuyền trôi êm đềm kìa, không khí ở đây trong lành và thích quá đi mất!`,
+      visualBrief: 'Hai nhân vật trò chuyện bên mặt hồ xanh ngọc, thuyền gỗ lướt nhẹ phản chiếu nắng sớm',
     },
     {
-      title: 'Khám phá điểm nhấn thiên nhiên',
-      dialogue: `Điểm đặc biệt nhất của ${shortTopic} nằm ở sự giao hòa giữa rừng xanh, mặt hồ phẳng lặng và nắng gió đại ngàn.`,
-      visualBrief: 'Góc quay thấp sát mặt hồ phản chiếu ánh mặt trời lấp lánh, chiều sâu trường ảnh nông',
+      title: 'Khám phá thác nước rừng sâu',
+      dialogue: `Điểm đặc biệt nhất của ${shortTopic} là dòng thác trắng xóa đổ xuống giữa tán rừng nguyên sinh mát lạnh.`,
+      visualBrief: 'Thác nước tung bọt trắng xóa giữa rừng xanh, tia nắng xuyên qua sương mù',
     },
     {
-      title: 'Góc chuyên gia & chiều sâu câu chuyện',
-      dialogue: `Nếu đi vào khung giờ 5 giờ 30 đến 7 giờ sáng, bạn sẽ bắt trọn biển mây dày và ánh sáng điện ảnh đẹp nhất trong ngày.`,
-      visualBrief: 'Ánh sáng xuyên rừng cây xanh ngọc, sương sớm bay chậm, màu phim tài liệu',
+      title: 'Phân tích góc chuyên gia phòng thu',
+      dialogue: `Theo kinh nghiệm thực tế, khung giờ 5 giờ 30 đến 7 giờ sáng là lúc mây dày và ánh sáng đẹp nhất để quay phim.`,
+      visualBrief: 'Chuyên gia chia sẻ trong phòng thu podcast chuyên nghiệp với ánh sáng xanh ngọc & hổ phách',
     },
     {
-      title: 'Trải nghiệm ẩm thực & văn hóa địa phương',
-      dialogue: `Đi chơi xong phải nạp năng lượng ngay! Hương vị đặc sản ở đây đậm đà, nóng hổi và cực kỳ đáng thử.`,
-      visualBrief: 'Cận cảnh ấm áp tông vàng mật ong, chuyển động camera cầm tay chân thực',
+      title: 'Thưởng thức cà phê nóng & ẩm thực',
+      dialogue: `Đi chơi xong ghé ngay quán cà phê view núi, làm một ly cà phê nóng bốc khói cùng đặc sản địa phương cực đã!`,
+      visualBrief: 'Quán cà phê gỗ ấm cúng, đèn vàng lung linh, tách cà phê nóng bốc khói trước cửa sổ nhìn ra núi',
     },
     {
-      title: 'Góc check-in triệu view',
-      dialogue: `Đứng ngay góc này thôi là chụp 10 tấm đẹp cả 10, nhớ lưu lại tọa độ để cuối tuần rủ hội bạn đi liền nhé!`,
-      visualBrief: 'Zoom tiến chậm làm nổi bật cảnh quan hùng vĩ, ánh nắng chiều rực rỡ',
+      title: 'Góc check-in hoàng hôn thành phố',
+      dialogue: `Khi ánh chiều tà nhuộm vàng cả bầu trời và mặt sông, đứng góc nào cũng có ngay khung hình điện ảnh triệu view!`,
+      visualBrief: 'Hoàng hôn cam vàng rực rỡ phía chân trời thành phố phản chiếu trên mặt nước',
     },
     {
-      title: 'Chiều hoàng hôn cảm xúc',
-      dialogue: `Khoảnh khắc hoàng hôn buông xuống nhuộm vàng cả bầu trời thực sự khiến mọi mệt mỏi tan biến hết.`,
-      visualBrief: 'Bầu trời hoàng hôn cam vàng rực rỡ phản chiếu trên mặt sông, hiệu ứng anamorphic flare',
+      title: 'Dạo phố chợ đêm lung linh ánh đèn',
+      dialogue: `Đêm xuống là lúc khu chợ đêm rực sáng đèn lồng, âm thanh rộn ràng và vô vàn món ngon chờ mình khám phá!`,
+      visualBrief: 'Phố chợ đêm rực rỡ đèn lồng đung đưa và ánh sáng neon phản chiếu lung linh',
     },
     {
-      title: 'Nhịp sống lung linh khi lên đèn',
-      dialogue: `Khi màn đêm buông xuống, không gian lại khoác lên vẻ lung linh sôi động với ánh đèn phản chiếu cực cuốn.`,
-      visualBrief: 'Phố đêm ánh đèn xanh ngọc & hổ phách phản chiếu trên mặt đường ẩm ướt, bokeh mềm',
+      title: 'Tâm sự dưới bầu trời ngàn sao',
+      dialogue: `Đôi khi một chuyến đi không chỉ để ngắm cảnh, mà còn để lưu giữ những ký ức thật đẹp bên những người thân yêu.`,
+      visualBrief: 'Đỉnh núi yên bình dưới bầu trời đầy sao lấp lánh, không gian sâu lắng',
     },
     {
-      title: 'Khoảnh khắc lắng đọng dưới bầu trời sao',
-      dialogue: `Đôi khi một chuyến đi không chỉ để ngắm cảnh, mà còn để lưu lại những ký ức thật đẹp bên người thương.`,
-      visualBrief: 'Đỉnh núi tĩnh lặng dưới bầu trời ngàn sao lấp lánh, chuyển động orbit chậm',
-    },
-    {
-      title: 'Kinh nghiệm & chi phí thực tế',
-      dialogue: `Tổng chi phí cho cả hành trình cực kỳ hợp lý, phù hợp cả đi nhóm bạn lẫn nghỉ dưỡng cùng gia đình.`,
-      visualBrief: 'Cảnh toàn cảnh sáng trong, chuyển cảnh mượt, nhịp dựng chuyên nghiệp',
-    },
-    {
-      title: 'Điểm nhấn bất ngờ cuối hành trình',
-      dialogue: `Và đây là khung hình đẹp nhất tụi mình giữ lại đến cuối video dành riêng cho bạn xem đó!`,
-      visualBrief: 'Flycam lùi ra toàn cảnh đại ngàn rộng lớn trong ánh nắng cuối ngày',
+      title: 'Tổng kết kinh nghiệm & chi phí',
+      dialogue: `Tổng chi phí cho cả chuyến đi cực kỳ hợp lý, phù hợp cả đi nhóm bạn lẫn gia đình nghỉ dưỡng cuối tuần.`,
+      visualBrief: 'Hai nhân vật tổng kết lịch trình rõ ràng trong khung cảnh sáng trong',
     },
     {
       title: 'Lời kết & Hẹn gặp lại',
-      dialogue: `Cảm ơn bạn đã đồng hành cùng Dakken khám phá ${shortTopic}. Đừng quên thả tim và theo dõi hành trình tiếp theo nhé!`,
-      visualBrief: 'Cảnh kết điện ảnh mờ dần nhẹ nhàng, ánh sáng vàng ấm áp',
+      dialogue: `Cảm ơn bạn đã đồng hành cùng Dakken khám phá ${shortTopic}. Hẹn gặp lại bạn ở hành trình tuyệt vời tiếp theo nhé!`,
+      visualBrief: 'Cảnh kết điện ảnh hai nhân vật vẫy tay chào giữa ánh hoàng hôn ấm áp',
     },
   ];
 
@@ -707,9 +1071,10 @@ Chỉ trả về JSON thuần, không markdown.`;
         ? cloudItem.speakerVoiceId
         : cast[i % cast.length];
 
-    // Assign user's attached Videos/Photos evenly across scenes if provided
-    const attached =
-      opts.attachedMedia.length > 0 ? opts.attachedMedia[i % opts.attachedMedia.length] : undefined;
+    // Only attach user's uploaded media automatically when user explicitly uploaded/selected custom media
+    // Otherwise let AI build rich distinct script-matched scenes with animated characters!
+    const userUploaded = opts.attachedMedia.filter((a) => a.sourceTag === 'upload');
+    const attached = userUploaded.length > 0 ? userUploaded[i % userUploaded.length] : undefined;
 
     scenes.push({
       id: uid('sc'),
@@ -722,6 +1087,7 @@ Chỉ trả về JSON thuần, không markdown.`;
       environment: inferEnvironmentFromText(`${title} ${dialogue} ${visualBrief}`, i),
       camera: AUTO_CAMERAS[i % AUTO_CAMERAS.length],
       transition: i === 0 ? 'none' : AUTO_TRANSITIONS[i % AUTO_TRANSITIONS.length],
+      showCharacter: true,
       attachedAssetId: attached?.id,
     });
   }
@@ -729,10 +1095,6 @@ Chỉ trả về JSON thuần, không markdown.`;
   return scenes;
 }
 
-/**
- * Renders the approved multi-character AI script (with attached images/videos & distinct voices)
- * onto a full 15s – 5 minute (300s) multi-track Timeline!
- */
 export async function generateLongFormAiVideo(
   req: LongFormAiVideoRequest
 ): Promise<LongFormAiVideoResult> {
@@ -740,7 +1102,6 @@ export async function generateLongFormAiVideo(
 
   let scenes: EditableScriptScene[];
   if (req.customScenes && req.customScenes.length > 0) {
-    // Normalize scene durations to match requested totalDuration smoothly
     const sumDur = req.customScenes.reduce((acc, s) => acc + Math.max(3, s.duration), 0);
     const ratio = safeDuration / Math.max(1, sumDur);
     scenes = req.customScenes.map((s, idx) => ({
@@ -779,6 +1140,8 @@ export async function generateLongFormAiVideo(
     const refAsset = sc.attachedAssetId ? assetMap.get(sc.attachedAssetId) : undefined;
     const cam = req.cameraMode === 'auto' ? sc.camera : req.cameraMode;
     const transition: TransitionType = i === 0 ? 'none' : sc.transition;
+    const pose: AiSceneData['characterPose'] =
+      i % 3 === 1 ? 'duo-dialogue' : i % 2 === 0 ? 'host-left' : 'host-right';
 
     const aiSceneData: AiSceneData = {
       prompt: req.prompt,
@@ -786,8 +1149,11 @@ export async function generateLongFormAiVideo(
       visualBrief: sc.visualBrief,
       speakerName: char.name,
       speakerVoiceId: char.id,
+      speakerGender: char.gender,
       speakerColor: char.badgeColor,
       dialogueText: sc.dialogue,
+      showCharacter: sc.showCharacter !== false,
+      characterPose: pose,
       sceneIndex: i,
       totalScenes: scenes.length,
       style: req.style,
@@ -800,7 +1166,7 @@ export async function generateLongFormAiVideo(
     };
 
     const pct = 20 + Math.round(((i + 1) / scenes.length) * 75);
-    req.onProgress?.(pct, `Đang dựng ${sc.title} (${char.name})...`);
+    req.onProgress?.(pct, `Đang dựng nhân vật ${char.name} & bối cảnh ${sc.title}...`);
 
     const thumb = await buildThumbnailForScene(
       aiSceneData,
@@ -817,7 +1183,7 @@ export async function generateLongFormAiVideo(
       duration: dur,
       trimStart: 0,
       speed: 1,
-      volume: refAsset?.type === 'video' ? 0.15 : 1, // softly duck raw clip audio under AI voiceover
+      volume: refAsset?.type === 'video' ? 0.15 : 1,
       fadeIn: i === 0 ? 0 : 0.25,
       fadeOut: isLast ? 0.6 : 0.25,
       transitionIn: transition,
@@ -834,7 +1200,7 @@ export async function generateLongFormAiVideo(
         type: 'text',
         name: `${char.name}: ${sc.dialogue.slice(0, 22)}`,
         startTime: Math.round((cursor + 0.3) * 100) / 100,
-        duration: Math.max(2.6, Math.min(dur - 0.6, 8.5)),
+        duration: Math.max(2.6, Math.min(dur - 0.6, 9.0)),
         trimStart: 0,
         speed: 1,
         volume: 1,
@@ -866,7 +1232,7 @@ export async function generateLongFormAiVideo(
     if (req.includeNarration && sc.dialogue.trim()) {
       narrationItems.push({
         startTime: Math.round((cursor + 0.3) * 100) / 100,
-        duration: Math.max(2.6, Math.min(dur - 0.7, 9.5)),
+        duration: Math.max(2.6, Math.min(dur - 0.7, 10.0)),
         text: sc.dialogue.trim(),
         title: `${char.name} (Cảnh ${i + 1})`,
         voiceId: char.id,
@@ -877,7 +1243,7 @@ export async function generateLongFormAiVideo(
     cursor += dur;
   }
 
-  req.onProgress?.(100, 'Hoàn tất dựng Video AI đúng kịch bản!');
+  req.onProgress?.(100, 'Hoàn tất dựng Video AI có nhân vật & bối cảnh đúng kịch bản!');
 
   return {
     scenes,

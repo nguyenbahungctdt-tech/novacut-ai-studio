@@ -127,7 +127,24 @@ export async function translateText(
     }
   }
 
-  // 3) Free Google Translate GTX endpoint (high-quality natural Vietnamese, CORS-friendly)
+  // 3) Server-side /api/translate proxy (bypasses browser CORS & rate limits on Vercel/dev)
+  try {
+    const srvResp = await fetch('/api/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: clean, sourceLang, targetLang }),
+    });
+    if (srvResp.ok) {
+      const srvData = await srvResp.json();
+      if (typeof srvData?.translated === 'string' && srvData.translated.trim()) {
+        return srvData.translated.trim();
+      }
+    }
+  } catch {
+    // Fall through to direct browser GTX
+  }
+
+  // 4) Free Google Translate GTX endpoint (high-quality natural Vietnamese, CORS-friendly)
   try {
     const gResp = await fetch(
       `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(

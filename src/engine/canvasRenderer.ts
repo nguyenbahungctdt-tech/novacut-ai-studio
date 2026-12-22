@@ -238,10 +238,23 @@ export function renderFrame(
           motionOffsetY = (0.5 - progress) * H * 0.03;
         }
 
-        const drawW = naturalW * baseFit * clip.transform.scale * transScale * motionScale;
-        const drawH = naturalH * baseFit * clip.transform.scale * transScale * motionScale;
-        const centerX = W / 2 + (clip.transform.x / 100) * W + transX + motionOffsetX;
-        const centerY = H / 2 + (clip.transform.y / 100) * H + motionOffsetY;
+        // Beat-shake CapCut bass punch synced to BPM!
+        let fxScale = 1;
+        let fxX = 0;
+        let fxY = 0;
+        if (clip.effect === 'beat-shake' || clip.effect === 'rgb-glitch') {
+          const bpm = clip.effectBpm || 128;
+          const beatPhase = ((data.currentTime * bpm) / 60) % 1;
+          const punch = Math.exp(-beatPhase * 9);
+          fxScale = 1 + punch * 0.085;
+          fxX = Math.sin(data.currentTime * 48) * punch * 10;
+          fxY = Math.cos(data.currentTime * 42) * punch * 7;
+        }
+
+        const drawW = naturalW * baseFit * clip.transform.scale * transScale * motionScale * fxScale;
+        const drawH = naturalH * baseFit * clip.transform.scale * transScale * motionScale * fxScale;
+        const centerX = W / 2 + (clip.transform.x / 100) * W + transX + motionOffsetX + fxX;
+        const centerY = H / 2 + (clip.transform.y / 100) * H + motionOffsetY + fxY;
 
         ctx.translate(centerX, centerY);
         ctx.rotate((clip.transform.rotation * Math.PI) / 180);
@@ -251,6 +264,24 @@ export function renderFrame(
         try {
           if (clip.chromaKey) {
             drawWithChromaKey(ctx, el, drawW, drawH);
+          } else if (clip.effect === 'split-before-after') {
+            // Left half = grayscale/raw Before, Right half = color-graded After!
+            const splitX = (-0.5 + Math.min(0.92, Math.max(0.08, 0.15 + progress * 0.72))) * W;
+            ctx.save();
+            ctx.filter = 'grayscale(0.9) contrast(0.9)';
+            ctx.beginPath();
+            ctx.rect(-W, -H, W + splitX, H * 2);
+            ctx.clip();
+            ctx.drawImage(el, -drawW / 2, -drawH / 2, drawW, drawH);
+            ctx.restore();
+
+            ctx.save();
+            ctx.filter = buildFilterString(clip.color);
+            ctx.beginPath();
+            ctx.rect(splitX, -H, W * 2, H * 2);
+            ctx.clip();
+            ctx.drawImage(el, -drawW / 2, -drawH / 2, drawW, drawH);
+            ctx.restore();
           } else {
             ctx.drawImage(el, -drawW / 2, -drawH / 2, drawW, drawH);
           }
@@ -259,6 +290,107 @@ export function renderFrame(
         }
 
         ctx.filter = 'none';
+
+        // === REAL CAPCUT VISUAL FX OVERLAYS ===
+        if (clip.effect && clip.effect !== 'none' && !isOverlay) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          const bpm = clip.effectBpm || 126;
+          const beatPhase = ((data.currentTime * bpm) / 60) % 1;
+          const pulse = Math.exp(-beatPhase * 10);
+
+          if (clip.effect === 'flash-white') {
+            const flashAlpha = Math.max(localTime < 0.22 ? (1 - localTime / 0.22) * 0.85 : 0, pulse * 0.35);
+            if (flashAlpha > 0.02) {
+              ctx.fillStyle = `rgba(255,255,255,${flashAlpha})`;
+              ctx.fillRect(0, 0, W, H);
+            }
+          } else if (clip.effect === 'rgb-glitch') {
+            if (pulse > 0.22) {
+              ctx.save();
+              ctx.globalCompositeOperation = 'screen';
+              ctx.fillStyle = `rgba(0, 212, 200, ${pulse * 0.22})`;
+              ctx.fillRect(pulse * 12, H * 0.22, W, H * 0.14);
+              ctx.fillStyle = `rgba(244, 63, 94, ${pulse * 0.22})`;
+              ctx.fillRect(-pulse * 12, H * 0.56, W, H * 0.11);
+              ctx.restore();
+            }
+          } else if (clip.effect === 'cinema-bars') {
+            const barH = Math.round(H * 0.09);
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, W, barH);
+            ctx.fillRect(0, H - barH, W, barH);
+          } else if (clip.effect === 'film-frame') {
+            const barW = Math.round(W * 0.045);
+            ctx.fillStyle = 'rgba(0,0,0,0.85)';
+            ctx.fillRect(0, 0, barW, H);
+            ctx.fillRect(W - barW, 0, barW, H);
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            for (let y = 18; y < H - 18; y += 36) {
+              ctx.fillRect(Math.round(barW * 0.25), y, Math.round(barW * 0.5), 18);
+              ctx.fillRect(W - Math.round(barW * 0.75), y, Math.round(barW * 0.5), 18);
+            }
+            ctx.fillStyle = '#fb923c';
+            ctx.font = `700 ${Math.round(Math.min(W, H) * 0.032)}px "JetBrains Mono", monospace`;
+            ctx.textAlign = 'right';
+            ctx.fillText("'98 12 22", W - barW - 18, H - 28);
+          } else if (clip.effect === 'light-leaks') {
+            const lx = W * (0.15 + 0.7 * Math.abs(Math.sin(data.currentTime * 0.6)));
+            const lg = ctx.createRadialGradient(lx, H * 0.2, 10, lx, H * 0.2, W * 0.55);
+            lg.addColorStop(0, 'rgba(251, 191, 36, 0.34)');
+            lg.addColorStop(0.5, 'rgba(244, 63, 94, 0.14)');
+            lg.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.globalCompositeOperation = 'screen';
+            ctx.fillStyle = lg;
+            ctx.fillRect(0, 0, W, H);
+            ctx.globalCompositeOperation = 'source-over';
+          } else if (clip.effect === 'snow-petals') {
+            ctx.fillStyle = 'rgba(255, 245, 235, 0.72)';
+            for (let p = 0; p < 24; p++) {
+              const px = ((p * 97 + data.currentTime * (28 + (p % 4) * 10)) % W + W) % W;
+              const py = ((p * 61 + data.currentTime * (36 + (p % 3) * 14)) % H + H) % H;
+              ctx.beginPath();
+              ctx.ellipse(px, py, 3 + (p % 3), 2 + (p % 2), data.currentTime + p, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else if (clip.effect === 'glow-bloom') {
+            const bg = ctx.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, Math.max(W, H) * 0.65);
+            bg.addColorStop(0, 'rgba(255, 250, 240, 0.16)');
+            bg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.globalCompositeOperation = 'screen';
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, W, H);
+            ctx.globalCompositeOperation = 'source-over';
+          } else if (clip.effect === 'countdown-321' && data.currentTime < 3.0) {
+            const num = Math.max(1, 3 - Math.floor(data.currentTime));
+            const frac = data.currentTime % 1;
+            const ringR = Math.min(W, H) * (0.14 + (1 - frac) * 0.04);
+            ctx.save();
+            ctx.strokeStyle = '#00d4c8';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(W / 2, H / 2, ringR, -Math.PI / 2, -Math.PI / 2 + (1 - frac) * Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `800 ${Math.round(Math.min(W, H) * 0.18)}px "Plus Jakarta Sans", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(num), W / 2, H / 2);
+            ctx.restore();
+          } else if (clip.effect === 'split-before-after') {
+            const divX = W * Math.min(0.92, Math.max(0.08, 0.15 + progress * 0.72));
+            ctx.fillStyle = '#00d4c8';
+            ctx.fillRect(divX - 2, 0, 4, H);
+            ctx.font = `700 ${Math.round(Math.min(W, H) * 0.026)}px "Plus Jakarta Sans", sans-serif`;
+            ctx.fillStyle = 'rgba(0,0,0,0.65)';
+            ctx.fillRect(16, 16, 86, 28);
+            ctx.fillRect(W - 96, 16, 80, 28);
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'left';
+            ctx.fillText('BEFORE', 26, 35);
+            ctx.fillStyle = '#00d4c8';
+            ctx.fillText('AFTER', W - 84, 35);
+          }
+        }
 
         // Vignette overlay
         if (clip.color.vignette > 0 && !isOverlay) {

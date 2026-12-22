@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Flame, RefreshCw, Search, Upload, Sparkles, Play } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Flame, RefreshCw, Search, Upload, Sparkles, Play, Volume2, Square } from 'lucide-react';
 import {
   BUILTIN_50_TEMPLATES,
   fetchTrendingTemplateFeed,
@@ -9,12 +9,26 @@ import {
   type CapCutTemplate,
   type TemplateCategory,
 } from '../../utils/capcutTemplates';
+import { generateSynthAudio, type SynthPresetId } from '../../utils/audioSynth';
+import type { EffectPreset } from '../../types/editor';
 import { uid } from '../../utils/time';
 
 interface TemplatesPanelProps {
   onApplyTemplate: (template: CapCutTemplate, keepExistingMedia: boolean) => void;
   onNotify: (msg: string) => void;
 }
+
+const PREVIEW_FILTERS: Record<string, string> = {
+  none: 'none',
+  cinematic: 'contrast(1.18) saturate(0.92) sepia(0.12)',
+  'teal-orange': 'contrast(1.16) saturate(1.25) hue-rotate(-8deg)',
+  vintage: 'sepia(0.45) contrast(0.95) brightness(1.04)',
+  noir: 'grayscale(1) contrast(1.3)',
+  vivid: 'saturate(1.45) contrast(1.1)',
+  'cyber-teal': 'contrast(1.2) saturate(1.3) hue-rotate(155deg)',
+  'warm-gold': 'sepia(0.28) saturate(1.22) brightness(1.06)',
+  pastel: 'brightness(1.08) contrast(0.88) saturate(0.85)',
+};
 
 export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
   onApplyTemplate,
@@ -30,10 +44,14 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
   const [lastUpdated, setLastUpdated] = useState('2026-12-22');
   const [syncing, setSyncing] = useState(false);
   const [showUploadBox, setShowUploadBox] = useState(false);
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
+  const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
 
   // Quick custom template uploader state
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<Exclude<TemplateCategory, 'all'>>('travel');
+  const [newEffect, setNewEffect] = useState<EffectPreset>('beat-shake');
+  const [newBgm, setNewBgm] = useState<SynthPresetId>('vinahouse-drop');
   const [newBadge, setNewBadge] = useState('DAKKEN HOT');
   const [newCaption, setNewCaption] = useState('Mẫu CapCut thịnh hành mới cập nhật!');
 
@@ -49,28 +67,18 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
     const q = search.trim().toLowerCase();
     return allTemplates.filter((t) => {
       if (category !== 'all' && t.category !== category) return false;
-      if (q && !t.name.toLowerCase().includes(q) && !t.badgeText.toLowerCase().includes(q)) {
+      if (
+        q &&
+        !t.name.toLowerCase().includes(q) &&
+        !t.badgeText.toLowerCase().includes(q) &&
+        !t.effectLabel.toLowerCase().includes(q) &&
+        !t.musicLabel.toLowerCase().includes(q)
+      ) {
         return false;
       }
       return true;
     });
   }, [allTemplates, category, search]);
-
-  const handleRefreshFeed = async (silent = false) => {
-    setSyncing(true);
-    try {
-      const feed = await fetchTrendingTemplateFeed();
-      setFeedTemplates(feed.extraTemplates);
-      setLastUpdated(feed.lastUpdated);
-      if (!silent) {
-        onNotify(
-          `Đã đồng bộ kho ${BUILTIN_50_TEMPLATES.length + feed.extraTemplates.length + customTemplates.length} mẫu CapCut thịnh hành (${feed.lastUpdated})!`
-        );
-      }
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   useEffect(() => {
     let active = true;
@@ -81,8 +89,43 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
     });
     return () => {
       active = false;
+      if (audioPreviewRef.current) {
+        audioPreviewRef.current.pause();
+      }
     };
   }, []);
+
+  const handleToggleMusicPreview = (tpl: CapCutTemplate) => {
+    if (audioPreviewRef.current) {
+      audioPreviewRef.current.pause();
+      audioPreviewRef.current = null;
+    }
+    if (previewingId === tpl.id) {
+      setPreviewingId(null);
+      return;
+    }
+    const res = generateSynthAudio(tpl.bgm);
+    const aud = new Audio(res.url);
+    aud.volume = 0.72;
+    aud.onended = () => setPreviewingId(null);
+    audioPreviewRef.current = aud;
+    setPreviewingId(tpl.id);
+    void aud.play();
+  };
+
+  const handleRefreshFeed = async () => {
+    setSyncing(true);
+    try {
+      const feed = await fetchTrendingTemplateFeed();
+      setFeedTemplates(feed.extraTemplates);
+      setLastUpdated(feed.lastUpdated);
+      onNotify(
+        `Đã đồng bộ ${BUILTIN_50_TEMPLATES.length + feed.extraTemplates.length + customTemplates.length} mẫu CapCut thịnh hành (${feed.lastUpdated})!`
+      );
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleSaveNewTemplate = () => {
     if (!newName.trim()) {
@@ -97,20 +140,26 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
       tag: 'MỚI',
       uses: 'Mới đăng',
       aspectRatio: '9:16',
-      duration: 18,
+      duration: 14,
       filter: 'teal-orange',
       transition: 'zoom-in',
       motion: 'ken-burns',
+      effect: newEffect,
+      effectLabel: newEffect,
+      bpm: 128,
+      musicLabel: newBgm,
+      cutPattern: [2.2, 1.4, 1.4, 2.4, 3.0],
       textAnimation: 'karaoke',
       textColor: '#FFFFFF',
       highlightColor: '#00D4C8',
       badgeText: newBadge.trim() || 'DAKKEN TREND',
       badgeBg: '#00D4C8',
-      bgm: 'upbeat-vlog',
+      bgm: newBgm,
       captionLines: newCaption
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean),
+      previewImage: '/samples/saigon_sunset.jpg',
       previewGradient: 'linear-gradient(135deg,#0f3a44,#00d4c8)',
       updatedAt: new Date().toISOString().slice(0, 10),
     };
@@ -141,7 +190,7 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
               id="template-search-input"
               className="input-box"
               style={{ paddingLeft: 28 }}
-              placeholder="Tìm trong 50 mẫu hot..."
+              placeholder="Tìm mẫu, nhạc, hiệu ứng..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -149,7 +198,7 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
           <button
             id="btn-sync-templates"
             className="btn btn-icon"
-            onClick={() => void handleRefreshFeed(false)}
+            onClick={() => void handleRefreshFeed()}
             disabled={syncing}
             title="Cập nhật mẫu thịnh hành mới nhất"
           >
@@ -170,7 +219,7 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
             checked={keepMedia}
             onChange={(e) => setKeepMedia(e.target.checked)}
           />
-          <span>Giữ nguyên video/ảnh của tôi và lồng phong cách mẫu</span>
+          <span>Lồng vào video/ảnh của tôi (giữ nguyên nhịp cắt & hiệu ứng mẫu)</span>
         </label>
 
         {showUploadBox && (
@@ -186,7 +235,7 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
             }}
           >
             <div style={{ fontSize: 11, fontWeight: 700, color: '#f59e0b' }}>
-              Đăng tải Mẫu CapCut Mới vào kho
+              Đăng tải Mẫu CapCut Mới
             </div>
             <input
               className="input-box"
@@ -206,6 +255,31 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
                   </option>
                 ))}
               </select>
+              <select
+                className="select-box"
+                value={newEffect}
+                onChange={(e) => setNewEffect(e.target.value as EffectPreset)}
+              >
+                <option value="beat-shake">Giật Bass Shake</option>
+                <option value="flash-white">Chớp Trắng Flash</option>
+                <option value="rgb-glitch">RGB Glitch</option>
+                <option value="film-frame">Khung Phim Kodak 98</option>
+                <option value="cinema-bars">Khung Điện Ảnh 2.39:1</option>
+                <option value="light-leaks">Tia Nắng Light Leak</option>
+              </select>
+            </div>
+            <div className="two-col">
+              <select
+                className="select-box"
+                value={newBgm}
+                onChange={(e) => setNewBgm(e.target.value as SynthPresetId)}
+              >
+                <option value="vinahouse-drop">Vinahouse Giật Nhạc</option>
+                <option value="velocity-phonk">Velocity Phonk 808</option>
+                <option value="nature-flute">Sáo Trúc Tây Nguyên</option>
+                <option value="travel-acoustic">Acoustic Du Lịch</option>
+                <option value="romantic-piano">Piano Lãng Mạn</option>
+              </select>
               <input
                 className="input-box"
                 placeholder="Nhãn nổi bật"
@@ -215,7 +289,7 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
             </div>
             <textarea
               className="textarea-box"
-              style={{ minHeight: 48 }}
+              style={{ minHeight: 44 }}
               value={newCaption}
               onChange={(e) => setNewCaption(e.target.value)}
               placeholder="Các dòng chữ mẫu (mỗi dòng 1 cảnh)..."
@@ -241,78 +315,125 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
         ))}
       </div>
 
-      {/* 50 CapCut Templates Grid */}
-      <div className="media-grid">
-        {filtered.map((tpl) => (
-          <div key={tpl.id} className="media-card">
-            <div
-              className="media-thumb"
-              style={{
-                background: tpl.previewGradient,
-                flexDirection: 'column',
-                padding: 8,
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center' }}>
+      {/* 50 Rich Previewable CapCut Template Cards */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {filtered.map((tpl) => {
+          const isPreviewing = previewingId === tpl.id;
+          return (
+            <div key={tpl.id} className="media-card" style={{ flexDirection: 'row', gap: 0 }}>
+              {/* Visual Preview with Real Photo + Filter + Effect Tag */}
+              <div
+                style={{
+                  width: 96,
+                  minHeight: 88,
+                  position: 'relative',
+                  flexShrink: 0,
+                  overflow: 'hidden',
+                  background: tpl.previewGradient,
+                }}
+              >
+                <img
+                  src={tpl.previewImage}
+                  alt={tpl.name}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    filter: PREVIEW_FILTERS[tpl.filter] || 'none',
+                    opacity: 0.88,
+                    display: 'block',
+                  }}
+                />
                 <span
-                  className="media-tag ai"
-                  style={{ position: 'static', fontSize: 8.5, padding: '2px 5px' }}
+                  style={{
+                    position: 'absolute',
+                    top: 4,
+                    left: 4,
+                    fontSize: 8.5,
+                    fontWeight: 800,
+                    background: 'rgba(11,13,17,0.85)',
+                    color: '#f59e0b',
+                    padding: '1px 5px',
+                    borderRadius: 3,
+                  }}
                 >
                   {tpl.code} {tpl.tag}
                 </span>
                 <span
                   style={{
-                    fontSize: 9,
-                    fontFamily: 'var(--font-mono)',
-                    background: 'rgba(0,0,0,0.62)',
-                    padding: '1px 5px',
+                    position: 'absolute',
+                    bottom: 4,
+                    left: 4,
+                    right: 4,
+                    fontSize: 8.5,
+                    fontWeight: 800,
+                    textAlign: 'center',
+                    background: tpl.badgeBg,
+                    color: '#061314',
+                    padding: '1px 4px',
                     borderRadius: 3,
-                    color: '#fff',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
                   }}
                 >
-                  {tpl.aspectRatio}
+                  {tpl.badgeText}
                 </span>
               </div>
 
-              <div
-                style={{
-                  fontSize: 10,
-                  fontWeight: 800,
-                  color: '#fff',
-                  textShadow: '0 1px 4px rgba(0,0,0,0.8)',
-                  lineHeight: 1.25,
-                }}
-              >
-                {tpl.badgeText}
-              </div>
+              {/* Template Details: Effect + Music Genre + BPM + Cut Count + Preview Music + Apply */}
+              <div style={{ flex: 1, padding: '7px 8px', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 4 }}>
+                <div>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      color: '#f3f5f8',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                    title={tpl.name}
+                  >
+                    {tpl.name}
+                  </div>
+                  <div style={{ fontSize: 10, color: '#00d4c8', marginTop: 2 }}>
+                    FX: {tpl.effectLabel} • {tpl.cutPattern.length} nhịp cắt
+                  </div>
+                  <div style={{ fontSize: 10, color: '#9ba4b5' }}>
+                    ♪ {tpl.musicLabel} ({tpl.bpm} BPM) • {tpl.aspectRatio} • {tpl.duration}s
+                  </div>
+                </div>
 
-              <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.85)' }}>
-                  {tpl.uses} dùng
-                </span>
-                <span style={{ fontSize: 9, fontFamily: 'var(--font-mono)', color: '#fff' }}>
-                  {tpl.duration}s
-                </span>
+                <div style={{ display: 'flex', gap: 5 }}>
+                  <button
+                    className={`btn btn-sm ${isPreviewing ? 'btn-amber' : ''}`}
+                    style={{ padding: '3px 7px', fontSize: 10 }}
+                    onClick={() => handleToggleMusicPreview(tpl)}
+                    title="Nghe thử nhạc nền của mẫu này"
+                  >
+                    {isPreviewing ? <Square size={10} /> : <Volume2 size={10} />}
+                    {isPreviewing ? 'Dừng' : 'Nhạc'}
+                  </button>
+                  <button
+                    id={`apply-tpl-${tpl.id}`}
+                    className="btn btn-primary btn-sm"
+                    style={{ flex: 1, padding: '3px 7px', fontSize: 10.5 }}
+                    onClick={() => {
+                      if (audioPreviewRef.current) {
+                        audioPreviewRef.current.pause();
+                        setPreviewingId(null);
+                      }
+                      onApplyTemplate(tpl, keepMedia);
+                    }}
+                  >
+                    <Play size={10} fill="currentColor" /> Dùng mẫu ngay
+                  </button>
+                </div>
               </div>
             </div>
-
-            <div className="media-info" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 5 }}>
-              <span className="media-name" title={tpl.name} style={{ fontWeight: 700 }}>
-                {tpl.name}
-              </span>
-              <button
-                id={`apply-tpl-${tpl.id}`}
-                className="btn btn-primary btn-sm btn-full"
-                style={{ padding: '4px 6px', fontSize: 10.5 }}
-                onClick={() => onApplyTemplate(tpl, keepMedia)}
-              >
-                <Play size={10} fill="currentColor" /> Dùng mẫu ngay
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </>
   );

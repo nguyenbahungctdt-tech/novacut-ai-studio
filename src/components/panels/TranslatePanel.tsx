@@ -21,6 +21,7 @@ interface TranslatePanelProps {
       ttsPitch?: number;
       ttsRate?: number;
       speakerName?: string;
+      isRealAudioSpeech?: boolean;
     }
   ) => void;
   onUrlVideoDubbed: (
@@ -69,7 +70,7 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
     }
     setWorking(true);
     setProgress(5);
-    setStatusMsg('Đang đọc liên kết video...');
+    setStatusMsg('Đang đọc liên kết & trích xuất phụ đề YouTube...');
     const targetObj =
       SUPPORTED_LANGUAGES.find((l) => l.code === targetLang) || SUPPORTED_LANGUAGES[0];
 
@@ -166,6 +167,7 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
             ttsPitch: selectedVoice.pitch,
             ttsRate: selectedVoice.rate,
             speakerName: selectedVoice.name,
+            isRealAudioSpeech: tts.isRealAudioSpeech,
           });
         }
 

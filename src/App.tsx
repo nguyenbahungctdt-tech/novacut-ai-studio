@@ -263,10 +263,10 @@ export function App() {
             if (aud.paused) {
               aud.play().catch(() => {});
             }
-            // Trigger native Web Speech TTS cue with THIS character's unique voiceId, pitch & rate!
-            if (clip.ttsText && !spokenTtsRef.current.has(clip.id)) {
+            // Only trigger browser speech fallback if the clip does NOT already contain real spoken MP3/WAV speech
+            if (clip.ttsText && !clip.isRealAudioSpeech && !spokenTtsRef.current.has(clip.id)) {
               spokenTtsRef.current.add(clip.id);
-              speakBrowserPreview(
+              void speakBrowserPreview(
                 clip.ttsText,
                 clip.ttsLang || 'vi-VN',
                 (clip.ttsRate || 1.0) * clip.speed,
@@ -470,6 +470,7 @@ export function App() {
         ttsPitch?: number;
         ttsRate?: number;
         speakerName?: string;
+        isRealAudioSpeech?: boolean;
       }
     ) => {
       pushHistory();
@@ -497,6 +498,7 @@ export function App() {
         ttsPitch: meta?.ttsPitch,
         ttsRate: meta?.ttsRate,
         speakerName: meta?.speakerName,
+        isRealAudioSpeech: meta?.isRealAudioSpeech,
       };
       setClips((prev) => [...prev, clip]);
       setSelectedClipId(clip.id);
@@ -662,6 +664,9 @@ export function App() {
     ) => {
       pushHistory();
       setIsPlaying(false);
+      if (options.replaceTimeline) {
+        setProjectTitle(`Video AI — ${result.scenes[0]?.title.replace(/^Cảnh\s*\d+:\s*/i, '') || 'Du Lịch Dakken'}`);
+      }
 
       const baseOffset = options.replaceTimeline
         ? 0
@@ -728,6 +733,7 @@ export function App() {
             ttsPitch: char.pitch,
             ttsRate: char.rate,
             speakerName: char.name,
+            isRealAudioSpeech: ttsRes.isRealAudioSpeech,
           });
         } catch {
           // continue cleanly
@@ -817,7 +823,7 @@ export function App() {
     [apiSettings, clips, pushHistory]
   );
 
-  // Apply one of the 50 CapCut Trending Templates onto the Timeline
+  // Apply one of the 50 CapCut Trending Templates onto the Timeline with REAL beat-cuts, FX & music
   const handleApplyCapCutTemplate = useCallback(
     (tpl: CapCutTemplate, keepExistingMedia: boolean) => {
       pushHistory();
@@ -827,72 +833,83 @@ export function App() {
 
       const mediaSource = assets.filter((a) => a.type === 'video' || a.type === 'image');
       const existingVisuals = clips.filter(
-        (c) => c.trackId === 'track-video' && (c.type === 'video' || c.type === 'image' || c.type === 'ai-scene')
+        (c) =>
+          c.trackId === 'track-video' &&
+          (c.type === 'video' || c.type === 'image' || c.type === 'ai-scene')
       );
+
+      const beatPattern =
+        tpl.cutPattern && tpl.cutPattern.length > 0 ? tpl.cutPattern : [3.2, 3.2, 3.2, 3.2];
 
       let nextVideoClips: TimelineClip[] = [];
       let totalDur = tpl.duration;
 
       if (keepExistingMedia && existingVisuals.length > 0) {
         let cursor = 0;
-        const perDur = Math.max(2.5, Math.round((tpl.duration / existingVisuals.length) * 10) / 10);
-        nextVideoClips = existingVisuals.map((c, idx) => {
-          const updated: TimelineClip = {
-            ...c,
+        const slotCount = Math.max(existingVisuals.length, beatPattern.length);
+        for (let idx = 0; idx < slotCount; idx++) {
+          const base = existingVisuals[idx % existingVisuals.length];
+          const segDur = beatPattern[idx % beatPattern.length] || 2.8;
+          nextVideoClips.push({
+            ...base,
+            id: uid('tplv'),
+            name: `${tpl.code} Beat #${idx + 1}`,
             startTime: Math.round(cursor * 100) / 100,
-            duration: perDur,
+            duration: segDur,
             transitionIn: idx === 0 ? 'none' : tpl.transition,
-            motion: c.type === 'image' ? tpl.motion : c.motion,
-            color: { ...c.color, filter: tpl.filter, vignette: 18 },
-          };
-          cursor += perDur;
-          return updated;
-        });
+            motion: base.type === 'image' ? tpl.motion : base.motion,
+            effect: tpl.effect,
+            effectBpm: tpl.bpm,
+            color: { ...base.color, filter: tpl.filter, vignette: 20 },
+          });
+          cursor += segDur;
+        }
         totalDur = Math.round(cursor * 100) / 100;
       } else {
-        const slotCount = Math.max(3, tpl.captionLines.length);
-        const perDur = Math.round((tpl.duration / slotCount) * 10) / 10;
         let cursor = 0;
-        for (let i = 0; i < slotCount; i++) {
+        for (let i = 0; i < beatPattern.length; i++) {
           const asset = mediaSource[i % Math.max(1, mediaSource.length)];
+          const segDur = beatPattern[i] || 2.8;
           nextVideoClips.push({
             id: uid('tplv'),
             trackId: 'track-video',
             type: asset?.type === 'video' ? 'video' : 'image',
             assetId: asset?.id,
-            name: `${tpl.code} Cảnh ${i + 1}`,
+            name: `${tpl.code} Beat #${i + 1}`,
             startTime: Math.round(cursor * 100) / 100,
-            duration: perDur,
+            duration: segDur,
             trimStart: 0,
             speed: 1,
             volume: 1,
-            fadeIn: i === 0 ? 0 : 0.15,
-            fadeOut: 0.2,
+            fadeIn: i === 0 ? 0 : Math.min(0.12, segDur * 0.15),
+            fadeOut: Math.min(0.16, segDur * 0.2),
             transitionIn: i === 0 ? 'none' : tpl.transition,
             motion: tpl.motion,
+            effect: tpl.effect,
+            effectBpm: tpl.bpm,
             transform: { ...DEFAULT_TRANSFORM },
-            color: { ...DEFAULT_COLOR, filter: tpl.filter, vignette: 20 },
+            color: { ...DEFAULT_COLOR, filter: tpl.filter, vignette: 22 },
             thumbnailUrl: asset?.thumbnailUrl,
           });
-          cursor += perDur;
+          cursor += segDur;
         }
         totalDur = Math.round(cursor * 100) / 100;
       }
 
       // Template captions
-      const capPer = Math.max(2.4, totalDur / Math.max(1, tpl.captionLines.length));
+      const capPer = Math.max(2.0, totalDur / Math.max(1, tpl.captionLines.length));
       const subClips: TimelineClip[] = tpl.captionLines.map((line, i) => ({
         id: uid('tplsub'),
         trackId: 'track-sub',
         type: 'text',
         name: `Sub ${i + 1}: ${line.slice(0, 20)}`,
-        startTime: Math.round((i * capPer + 0.1) * 100) / 100,
-        duration: Math.max(2.0, capPer - 0.35),
+        startTime: Math.round((i * capPer + 0.08) * 100) / 100,
+        duration: Math.max(1.6, capPer - 0.25),
         trimStart: 0,
         speed: 1,
         volume: 1,
-        fadeIn: 0.15,
-        fadeOut: 0.15,
+        fadeIn: 0.12,
+        fadeOut: 0.12,
         transitionIn: 'none',
         transform: { ...DEFAULT_TRANSFORM, y: 32 },
         color: { ...DEFAULT_COLOR },
@@ -938,11 +955,11 @@ export function App() {
         },
       };
 
-      // Template BGM
+      // Template genre-matched BGM
       const synth = generateSynthAudio(tpl.bgm);
       const bgmAsset: MediaAsset = {
         id: uid('tplbgm'),
-        name: `Nhạc mẫu: ${tpl.name}.wav`,
+        name: `Nhạc ${tpl.musicLabel} (${tpl.bpm} BPM).wav`,
         type: 'audio',
         url: synth.url,
         duration: synth.duration,
@@ -957,15 +974,15 @@ export function App() {
         trackId: 'track-audio',
         type: 'audio',
         assetId: bgmAsset.id,
-        name: `BGM: ${tpl.name}`,
+        name: `BGM: ${tpl.musicLabel} • ${tpl.bpm} BPM`,
         startTime: 0,
         duration: totalDur,
         trimStart: 0,
         speed: 1,
-        volume: 0.72,
+        volume: 0.78,
         loop: true,
-        fadeIn: 0.4,
-        fadeOut: 1.0,
+        fadeIn: 0.3,
+        fadeOut: 0.9,
         transitionIn: 'none',
         transform: { ...DEFAULT_TRANSFORM },
         color: { ...DEFAULT_COLOR },
@@ -976,7 +993,10 @@ export function App() {
       setSelectedClipId(nextVideoClips[0]?.id || null);
       setCurrentTime(0);
       setMobileSheet('none');
-      showToast(`Đã áp dụng Mẫu ${tpl.code}: ${tpl.name} (${tpl.aspectRatio})!`);
+      setIsPlaying(true);
+      showToast(
+        `Đã áp Mẫu ${tpl.code}: ${tpl.name} (${tpl.effectLabel} • ${tpl.musicLabel} ${tpl.bpm} BPM • ${nextVideoClips.length} nhịp cắt)!`
+      );
     },
     [assets, clips, pushHistory, showToast]
   );
@@ -1078,6 +1098,7 @@ export function App() {
           ttsPitch: char.pitch,
           ttsRate: char.rate,
           speakerName: char.name,
+          isRealAudioSpeech: cue.isRealAudioSpeech,
         };
       });
 

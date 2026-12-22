@@ -12,6 +12,7 @@ export interface ParsedVideoUrlInfo {
   author?: string;
   thumbnailUrl?: string;
   estimatedDuration: number;
+  fetchedCues?: { startTime: number; duration: number; text: string }[];
 }
 
 export interface UrlDubbedCue {
@@ -22,6 +23,7 @@ export interface UrlDubbedCue {
   voiceAsset: MediaAsset;
   voiceId: string;
   speakerName: string;
+  isRealAudioSpeech: boolean;
 }
 
 export interface UrlVideoDubResult {
@@ -50,21 +52,45 @@ export async function inspectVideoUrl(url: string): Promise<ParsedVideoUrlInfo> 
   if (ytId) {
     let title = `YouTube Video (${ytId})`;
     let author = 'YouTube Creator';
-    const thumbnailUrl = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+    let estimatedDuration = 28;
+    let thumbnailUrl = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+    let fetchedCues: { startTime: number; duration: number; text: string }[] | undefined;
 
+    // 1) Try server-side /api/youtube extractor (real metadata + real timed captions!)
     try {
-      const oembed = await fetch(
-        `https://www.youtube.com/oembed?url=${encodeURIComponent(
-          `https://www.youtube.com/watch?v=${ytId}`
-        )}&format=json`
-      );
-      if (oembed.ok) {
-        const data = await oembed.json();
+      const apiResp = await fetch(`/api/youtube?url=${encodeURIComponent(cleanUrl)}`);
+      if (apiResp.ok) {
+        const data = await apiResp.json();
         if (data?.title) title = String(data.title);
-        if (data?.author_name) author = String(data.author_name);
+        if (data?.author) author = String(data.author);
+        if (data?.duration && Number(data.duration) > 3) {
+          estimatedDuration = Number(data.duration);
+        }
+        if (data?.thumbnailUrl) thumbnailUrl = String(data.thumbnailUrl);
+        if (Array.isArray(data?.cues) && data.cues.length > 0) {
+          fetchedCues = data.cues;
+        }
       }
     } catch {
-      // Fallback when offline or CORS-restricted
+      // Fall through to oEmbed
+    }
+
+    // 2) Fallback to public oEmbed if server extractor did not get title
+    if (title === `YouTube Video (${ytId})`) {
+      try {
+        const oembed = await fetch(
+          `https://www.youtube.com/oembed?url=${encodeURIComponent(
+            `https://www.youtube.com/watch?v=${ytId}`
+          )}&format=json`
+        );
+        if (oembed.ok) {
+          const data = await oembed.json();
+          if (data?.title) title = String(data.title);
+          if (data?.author_name) author = String(data.author_name);
+        }
+      } catch {
+        // Fallback when offline or CORS-restricted
+      }
     }
 
     return {
@@ -74,7 +100,8 @@ export async function inspectVideoUrl(url: string): Promise<ParsedVideoUrlInfo> 
       title,
       author,
       thumbnailUrl,
-      estimatedDuration: 28,
+      estimatedDuration,
+      fetchedCues,
     };
   }
 
@@ -130,7 +157,12 @@ function buildSourceCues(
     });
   }
 
-  // Default structured cues derived from video title/channel when no raw transcript is pasted
+  // 3) Real timed captions extracted directly from YouTube via /api/youtube!
+  if (info.fetchedCues && info.fetchedCues.length > 0) {
+    return info.fetchedCues;
+  }
+
+  // 4) Default structured cues derived from video title/channel when no captions exist
   const baseTitle = info.title;
   const sampleLines = [
     `Welcome everyone to "${baseTitle}".`,
@@ -246,6 +278,7 @@ export async function processUrlTranslateAndDub(opts: {
       voiceAsset,
       voiceId: voice.id,
       speakerName: voice.name,
+      isRealAudioSpeech: tts.isRealAudioSpeech,
     });
   }
 
