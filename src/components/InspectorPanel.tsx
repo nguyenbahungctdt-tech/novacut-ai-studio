@@ -10,7 +10,15 @@ import {
   Film,
   Trash2,
 } from 'lucide-react';
-import { DEFAULT_COLOR, DEFAULT_TRANSFORM, type MotionPreset, type TextAnimation, type TimelineClip, type TransitionType } from '../types/editor';
+import {
+  DEFAULT_COLOR,
+  DEFAULT_TRANSFORM,
+  type EffectPreset,
+  type MotionPreset,
+  type TextAnimation,
+  type TimelineClip,
+  type TransitionType,
+} from '../types/editor';
 import type { TranslationDict } from '../i18n/translations';
 
 interface InspectorPanelProps {
@@ -378,6 +386,38 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <option value="slide-left">Trượt sang trái (Slide)</option>
                 <option value="zoom-in">Phóng to (Zoom In)</option>
                 <option value="wipe">Quét màn hình (Wipe)</option>
+              </select>
+            </div>
+          )}
+
+          {isMediaVisual && (
+            <div className="field-group">
+              <label className="field-label" htmlFor="inspector-effect-fx">
+                Hiệu ứng CapCut (FX)
+              </label>
+              <select
+                id="inspector-effect-fx"
+                className="select-box"
+                value={clip.effect || 'none'}
+                onChange={(e) =>
+                  onUpdateClip(clip.id, (prev) => ({
+                    ...prev,
+                    effect: e.target.value as EffectPreset,
+                    effectBpm: prev.effectBpm || 128,
+                  }))
+                }
+              >
+                <option value="none">Không hiệu ứng FX</option>
+                <option value="beat-shake">Giật Beat Zoom-Punch</option>
+                <option value="flash-white">Nháy Sáng Flash-Cut</option>
+                <option value="rgb-glitch">Nhiễu RGB Glitch Cyberpunk</option>
+                <option value="film-frame">Khung Phim Kodak &apos;98</option>
+                <option value="cinema-bars">Viền Điện Ảnh 2.39:1</option>
+                <option value="light-leaks">Lóa Nắng Film Burn</option>
+                <option value="snow-petals">Mưa Tuyết / Cánh Hoa Bay</option>
+                <option value="glow-bloom">Phát Sáng Soft Glow</option>
+                <option value="countdown-321">Đếm Ngược 3-2-1 Bùng Nổ</option>
+                <option value="split-before-after">Chia Đôi Trước / Sau</option>
               </select>
             </div>
           )}

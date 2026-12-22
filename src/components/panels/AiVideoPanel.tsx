@@ -94,7 +94,9 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
   const [cameraMode, setCameraMode] = useState<'auto' | CameraMotion>('auto');
   const [duration, setDuration] = useState(180); // Default 3 minutes (2-5 min!)
   const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>(() =>
-    assets.filter((a) => a.type === 'image' || a.type === 'video').map((a) => a.id)
+    assets
+      .filter((a) => (a.type === 'image' || a.type === 'video') && a.sourceTag === 'upload')
+      .map((a) => a.id)
   );
   const [scriptScenes, setScriptScenes] = useState<EditableScriptScene[]>([]);
   const [writingScript, setWritingScript] = useState(false);
@@ -133,7 +135,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
       });
       setScriptScenes(draft);
       onNotify(
-        `AI đã viết xong kịch bản ${draft.length} phân cảnh với nhiều giọng nhân vật khác nhau — bạn có thể sửa từng cảnh trước khi dựng!`
+        `AI đã viết xong kịch bản ${draft.length} phân cảnh có nhân vật AI & bối cảnh riêng — bạn có thể sửa từng cảnh!`
       );
     } finally {
       setWritingScript(false);
@@ -155,11 +157,12 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         title: `Cảnh ${idx + 1}: Phân cảnh mới`,
         speakerVoiceId: nextVoice,
         dialogue: 'Nhập lời thoại mới cho nhân vật tại phân cảnh này...',
-        visualBrief: 'Toàn cảnh chân thực ánh sáng tự nhiên 4K',
+        visualBrief: 'Nhân vật AI diễn thuyết trực tiếp trên bối cảnh thiên nhiên 4K',
         duration: 15,
         environment: 'sunrise-bay',
         camera: 'zoom-in',
         transition: 'fade',
+        showCharacter: true,
       },
     ]);
   };
@@ -172,7 +175,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
 
     setGenerating(true);
     setProgress(5);
-    setStatusText('Khởi tạo đạo diễn phân cảnh AI...');
+    setStatusText('Khởi tạo đạo diễn nhân vật & bối cảnh AI...');
 
     try {
       const chosenAssets = visualAssets.filter((a) => selectedMediaIds.includes(a.id));
@@ -182,7 +185,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         cameraMode,
         totalDuration: duration,
         aspectRatio,
-        selectedMediaAssets: chosenAssets.length > 0 ? chosenAssets : visualAssets,
+        selectedMediaAssets: chosenAssets,
         customScenes: scriptScenes.length > 0 ? scriptScenes : undefined,
         includeSubtitles,
         includeNarration,
@@ -302,7 +305,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         </div>
 
         <div style={{ fontSize: 10.5, color: '#9ba4b5' }}>
-          Chọn các ảnh hoặc video quay thật để AI lồng ghép đúng từng cảnh kịch bản:
+          Bỏ chọn để AI tự dựng <strong>nhân vật hoạt hình + bối cảnh theo kịch bản</strong>, hoặc bấm chọn ảnh/video thật để lồng ghép:
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
@@ -434,8 +437,18 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
                     value={sc.dialogue}
                     onChange={(e) => updateScene(sc.id, { dialogue: e.target.value })}
                   />
-                  <div style={{ fontSize: 10, color: '#656f82' }}>
-                    Góc quay: {sc.visualBrief}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 10, color: '#656f82' }}>
+                      Góc quay: {sc.visualBrief}
+                    </span>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, color: '#00d4c8', cursor: 'pointer', flexShrink: 0 }}>
+                      <input
+                        type="checkbox"
+                        checked={sc.showCharacter !== false}
+                        onChange={(e) => updateScene(sc.id, { showCharacter: e.target.checked })}
+                      />
+                      <span>Nhân vật AI</span>
+                    </label>
                   </div>
                 </div>
               );
