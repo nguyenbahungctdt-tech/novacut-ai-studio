@@ -316,6 +316,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <span>{t.speed}</span>
                 <span className="field-value">{clip.speed.toFixed(2)}x</span>
               </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                {[0.5, 1, 1.5, 2].map((sp) => (
+                  <button
+                    key={sp}
+                    className={`btn btn-sm ${Math.abs(clip.speed - sp) < 0.01 ? 'btn-primary' : ''}`}
+                    style={{ padding: '3px 2px', fontSize: 10 }}
+                    onClick={() =>
+                      onUpdateClip(clip.id, (prev) => ({ ...prev, speed: sp }))
+                    }
+                  >
+                    {sp}x
+                  </button>
+                ))}
+              </div>
               <input
                 type="range"
                 min={0.25}
@@ -328,6 +342,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 className="range-slider"
               />
             </div>
+          )}
+
+          {(clip.type === 'video' || clip.type === 'image') && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(clip.chromaKey)}
+                onChange={(e) =>
+                  onUpdateClip(clip.id, (prev) => ({ ...prev, chromaKey: e.target.checked }))
+                }
+              />
+              <span>Xóa phông xanh (Chroma Key Pro)</span>
+            </label>
           )}
 
           {isVisual && (
@@ -451,14 +478,32 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div className="panel-card">
             <div className="panel-card-title">
               <span>{t.colorGrading}</span>
-              <button
-                className="btn btn-sm btn-ghost"
-                style={{ padding: '2px 5px' }}
-                onClick={() => updateColor({ ...DEFAULT_COLOR })}
-                title={t.resetAll}
-              >
-                <RotateCcw size={11} />
-              </button>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  className="btn btn-sm btn-primary"
+                  style={{ padding: '2px 6px', fontSize: 10 }}
+                  onClick={() =>
+                    updateColor({
+                      filter: 'cinematic',
+                      brightness: 4,
+                      contrast: 12,
+                      saturation: 14,
+                      vignette: 18,
+                    })
+                  }
+                  title="Tự động cân bằng màu điện ảnh Pro"
+                >
+                  Auto Pro
+                </button>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  style={{ padding: '2px 5px' }}
+                  onClick={() => updateColor({ ...DEFAULT_COLOR })}
+                  title={t.resetAll}
+                >
+                  <RotateCcw size={11} />
+                </button>
+              </div>
             </div>
 
             {(

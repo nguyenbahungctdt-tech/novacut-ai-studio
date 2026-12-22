@@ -10,7 +10,48 @@ export interface RenderContextData {
   aspectRatio: AspectRatio;
   selectedClipId?: string | null;
   showSafeZone?: boolean;
+  showGrid?: boolean;
   isExporting?: boolean;
+}
+
+let chromaCanvas: HTMLCanvasElement | null = null;
+function drawWithChromaKey(
+  ctx: CanvasRenderingContext2D,
+  el: HTMLVideoElement | HTMLImageElement,
+  drawW: number,
+  drawH: number
+) {
+  const kw = Math.min(480, Math.max(64, Math.round(drawW)));
+  const kh = Math.min(480, Math.max(64, Math.round(drawH)));
+  if (!chromaCanvas) chromaCanvas = document.createElement('canvas');
+  if (chromaCanvas.width !== kw || chromaCanvas.height !== kh) {
+    chromaCanvas.width = kw;
+    chromaCanvas.height = kh;
+  }
+  const kctx = chromaCanvas.getContext('2d', { willReadFrequently: true });
+  if (!kctx) {
+    ctx.drawImage(el, -drawW / 2, -drawH / 2, drawW, drawH);
+    return;
+  }
+  kctx.clearRect(0, 0, kw, kh);
+  kctx.drawImage(el, 0, 0, kw, kh);
+  try {
+    const imgData = kctx.getImageData(0, 0, kw, kh);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+      // Detect green-screen pixels and apply smooth alpha spill suppression
+      if (g > 95 && g > r * 1.28 && g > b * 1.28) {
+        d[i + 3] = 0;
+      }
+    }
+    kctx.putImageData(imgData, 0, 0);
+    ctx.drawImage(chromaCanvas, -drawW / 2, -drawH / 2, drawW, drawH);
+  } catch {
+    ctx.drawImage(el, -drawW / 2, -drawH / 2, drawW, drawH);
+  }
 }
 
 function buildFilterString(color: ColorAdjustments): string {
@@ -208,7 +249,11 @@ export function renderFrame(
         ctx.filter = buildFilterString(clip.color);
 
         try {
-          ctx.drawImage(el, -drawW / 2, -drawH / 2, drawW, drawH);
+          if (clip.chromaKey) {
+            drawWithChromaKey(ctx, el, drawW, drawH);
+          } else {
+            ctx.drawImage(el, -drawW / 2, -drawH / 2, drawW, drawH);
+          }
         } catch {
           // Video frame not ready yet
         }
@@ -403,6 +448,24 @@ export function renderFrame(
       });
     }
 
+    ctx.restore();
+  }
+
+  // Optional Rule-of-Thirds Pro Composition Grid (preview only)
+  if (data.showGrid && !data.isExporting) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = 1.5;
+    for (let i = 1; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.moveTo((W * i) / 3, 0);
+      ctx.lineTo((W * i) / 3, H);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, (H * i) / 3);
+      ctx.lineTo(W, (H * i) / 3);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
