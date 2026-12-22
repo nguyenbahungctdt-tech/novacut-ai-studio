@@ -4,13 +4,16 @@ on:
   push:
     branches:
       - main
-      - 'feat/**'
     tags:
       - 'v*'
   pull_request:
     branches:
       - main
   workflow_dispatch:
+
+concurrency:
+  group: mobile-build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -21,16 +24,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: 'npm'
 
       - name: Setup Java 21 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -65,10 +68,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: 'npm'
@@ -114,7 +117,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Download Android APK
         uses: actions/download-artifact@v4
@@ -137,16 +140,18 @@ jobs:
             TAG="${GITHUB_REF#refs/tags/}"
           fi
 
-          NOTES="## Dakken AI Studio — Bản cài đặt di động đồng nhất (Android & iOS)
+          cat <<'NOTES_EOF' > release/notes.md
+          ## Dakken AI Studio — Bản cài đặt di động đồng nhất (Android & iOS)
 
-          - **Android**: Tải \`DakkenAI-Android.apk\`, mở trực tiếp trên điện thoại Android và chọn **Cài đặt** (bật quyền *Cài đặt ứng dụng không rõ nguồn gốc* nếu được hỏi).
-          - **iOS**: Tải \`DakkenAI-iOS-unsigned.ipa\`, cài lên iPhone/iPad bằng **AltStore**, **SideStore**, **Sideloadly** hoặc **TrollStore** (hoặc ký bằng tài khoản Apple Developer).
-          - **Web**: Đồng nhất 100% giao diện và toàn bộ công cụ với bản web \`dulichdakken.vercel.app\`."
+          - **Android**: Tải `DakkenAI-Android.apk`, mở trực tiếp trên điện thoại Android và chọn **Cài đặt** (bật quyền *Cài đặt ứng dụng không rõ nguồn gốc* nếu được hỏi).
+          - **iOS**: Tải `DakkenAI-iOS-unsigned.ipa`, cài lên iPhone/iPad bằng **AltStore**, **SideStore**, **Sideloadly** hoặc **TrollStore** (hoặc ký bằng tài khoản Apple Developer).
+          - **Web**: Đồng nhất 100% giao diện và toàn bộ công cụ với bản web `dulichdakken.vercel.app`.
+          NOTES_EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release/DakkenAI-Android.apk release/DakkenAI-iOS-unsigned.ipa --clobber
           else
             gh release create "$TAG" release/DakkenAI-Android.apk release/DakkenAI-iOS-unsigned.ipa \
               --title "Dakken AI Studio Mobile ($TAG)" \
-              --notes "$NOTES"
+              --notes-file release/notes.md
           fi
