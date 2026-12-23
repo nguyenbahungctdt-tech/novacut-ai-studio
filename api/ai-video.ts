@@ -1,0 +1,252 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  for await (const c of req) {
+    chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function sendJson(res: ServerResponse, status: number, payload: unknown) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify(payload));
+}
+
+function toRunwayRatio(aspectRatio: string): string {
+  if (aspectRatio === '9:16') return '720:1280';
+  if (aspectRatio === '1:1') return '960:960';
+  if (aspectRatio === '4:5') return '832:1104';
+  return '1280:720';
+}
+
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
+  try {
+    const body = await readJsonBody(req);
+    const action = String(body.action || 'submit'); // 'submit' | 'status'
+    const provider = String(body.provider || 'fal'); // 'fal' | 'runway' | 'gemini-veo'
+    const prompt = String(body.prompt || '').trim();
+    const imageUrl = typeof body.imageUrl === 'string' && body.imageUrl.trim() ? body.imageUrl.trim() : undefined;
+    const aspectRatio = String(body.aspectRatio || '16:9');
+    const duration = Math.max(4, Math.min(10, Number(body.duration || 5)));
+
+    const falApiKey = String(body.falApiKey || process.env.FAL_KEY || '').trim();
+    const runwayApiKey = String(body.runwayApiKey || process.env.RUNWAY_API_KEY || '').trim();
+    const geminiApiKey = String(body.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+
+    // === FAL.AI QUEUE (Kling Pro / Google Veo 3.1 / MiniMax H3 / Wan 3.0) ===
+    if (provider === 'fal') {
+      if (!falApiKey) {
+        sendJson(res, 400, { error: 'Thiếu FAL_KEY. Hãy thêm Fal.ai API Key trong Cài đặt AI để render video MP4 thật.' });
+        return;
+      }
+
+      const requestedModel = String(body.model || 'fal-ai/kling-video/v2.6/pro/text-to-video');
+      const modelId = imageUrl && requestedModel.includes('text-to-video')
+        ? requestedModel.replace('text-to-video', 'image-to-video')
+        : requestedModel;
+
+      if (action === 'submit') {
+        const payload: Record<string, unknown> = {
+          prompt,
+          aspect_ratio: aspectRatio === '4:5' ? '3:4' : aspectRatio,
+          duration: modelId.includes('kling') ? (duration >= 8 ? '10' : '5') : `${Math.min(8, duration)}s`,
+        };
+        if (imageUrl) {
+          payload.image_url = imageUrl;
+        }
+        if (modelId.includes('veo3.1')) {
+          payload.generate_audio = true;
+        }
+
+        const qResp = await fetch(`https://queue.fal.run/${modelId}`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Key ${falApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+        const data = (await qResp.json()) as { request_id?: string; status_url?: string; response_url?: string; detail?: unknown; error?: string };
+        if (!qResp.ok || !data.request_id) {
+          sendJson(res, qResp.status || 502, {
+            error: data?.error || JSON.stringify(data?.detail || data),
+          });
+          return;
+        }
+        sendJson(res, 200, {
+          provider: 'fal',
+          requestId: data.request_id,
+          statusUrl: data.status_url,
+          responseUrl: data.response_url,
+          modelId,
+          status: 'IN_QUEUE',
+        });
+        return;
+      }
+
+      if (action === 'status') {
+        const statusUrl = String(body.statusUrl || '');
+        const responseUrl = String(body.responseUrl || '');
+        if (!statusUrl) {
+          sendJson(res, 400, { error: 'Missing statusUrl' });
+          return;
+        }
+        const sResp = await fetch(statusUrl, {
+          headers: { Authorization: `Key ${falApiKey}` },
+        });
+        const sData = (await sResp.json()) as { status?: string; error?: string };
+        if (sData.status === 'COMPLETED' && responseUrl) {
+          const rResp = await fetch(responseUrl, {
+            headers: { Authorization: `Key ${falApiKey}` },
+          });
+          const rData = (await rResp.json()) as { video?: { url?: string }; output?: { url?: string } };
+          const videoUrl = rData?.video?.url || rData?.output?.url;
+          sendJson(res, 200, { status: 'COMPLETED', videoUrl });
+          return;
+        }
+        if (sData.status === 'FAILED') {
+          sendJson(res, 200, { status: 'FAILED', error: sData.error || 'Generation failed' });
+          return;
+        }
+        sendJson(res, 200, { status: sData.status || 'IN_PROGRESS' });
+        return;
+      }
+    }
+
+    // === RUNWAY GEN-4 TURBO ===
+    if (provider === 'runway') {
+      if (!runwayApiKey) {
+        sendJson(res, 400, { error: 'Thiếu Runway API Key. Hãy thêm trong Cài đặt AI.' });
+        return;
+      }
+      if (action === 'submit') {
+        const endpoint = imageUrl
+          ? 'https://api.dev.runwayml.com/v1/image_to_video'
+          : 'https://api.dev.runwayml.com/v1/text_to_video';
+        const payload: Record<string, unknown> = {
+          model: imageUrl ? 'gen4_turbo' : 'gen4.5',
+          promptText: prompt.slice(0, 990),
+          ratio: toRunwayRatio(aspectRatio),
+          duration: duration >= 8 ? 10 : 5,
+        };
+        if (imageUrl) payload.promptImage = imageUrl;
+
+        const rResp = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${runwayApiKey}`,
+            'X-Runway-Version': '2024-11-06',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+        const data = (await rResp.json()) as { id?: string; error?: string };
+        if (!rResp.ok || !data.id) {
+          sendJson(res, rResp.status || 502, { error: data?.error || JSON.stringify(data) });
+          return;
+        }
+        sendJson(res, 200, { provider: 'runway', requestId: data.id, status: 'IN_QUEUE' });
+        return;
+      }
+      if (action === 'status') {
+        const requestId = String(body.requestId || '');
+        const tResp = await fetch(`https://api.dev.runwayml.com/v1/tasks/${encodeURIComponent(requestId)}`, {
+          headers: {
+            Authorization: `Bearer ${runwayApiKey}`,
+            'X-Runway-Version': '2024-11-06',
+          },
+        });
+        const data = (await tResp.json()) as { status?: string; output?: string[]; failure?: string };
+        if (data.status === 'SUCCEEDED' && data.output?.[0]) {
+          sendJson(res, 200, { status: 'COMPLETED', videoUrl: data.output[0] });
+          return;
+        }
+        if (data.status === 'FAILED') {
+          sendJson(res, 200, { status: 'FAILED', error: data.failure || 'Runway task failed' });
+          return;
+        }
+        sendJson(res, 200, { status: data.status || 'IN_PROGRESS' });
+        return;
+      }
+    }
+
+    // === GOOGLE GEMINI VEO ===
+    if (provider === 'gemini-veo') {
+      if (!geminiApiKey) {
+        sendJson(res, 400, { error: 'Thiếu Gemini API Key. Hãy thêm trong Cài đặt AI.' });
+        return;
+      }
+      if (action === 'submit') {
+        const vResp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/veo-2.0-generate-001:predictLongRunning?key=${encodeURIComponent(
+            geminiApiKey
+          )}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              instances: [{ prompt }],
+              parameters: {
+                aspectRatio: aspectRatio === '4:5' ? '3:4' : aspectRatio,
+                durationSeconds: Math.min(8, Math.max(5, duration)),
+              },
+            }),
+          }
+        );
+        const data = (await vResp.json()) as { name?: string; error?: { message?: string } };
+        if (!vResp.ok || !data.name) {
+          sendJson(res, vResp.status || 502, { error: data?.error?.message || JSON.stringify(data) });
+          return;
+        }
+        sendJson(res, 200, { provider: 'gemini-veo', requestId: data.name, status: 'IN_QUEUE' });
+        return;
+      }
+      if (action === 'status') {
+        const opName = String(body.requestId || '');
+        const sResp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/${opName}?key=${encodeURIComponent(geminiApiKey)}`
+        );
+        const data = (await sResp.json()) as {
+          done?: boolean;
+          error?: { message?: string };
+          response?: { generateVideoResponse?: { generatedSamples?: { video?: { uri?: string } }[] } };
+        };
+        if (data.error) {
+          sendJson(res, 200, { status: 'FAILED', error: data.error.message });
+          return;
+        }
+        if (data.done) {
+          const uri = data.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri;
+          sendJson(res, 200, {
+            status: uri ? 'COMPLETED' : 'FAILED',
+            videoUrl: uri ? `${uri}&key=${encodeURIComponent(geminiApiKey)}` : undefined,
+          });
+          return;
+        }
+        sendJson(res, 200, { status: 'IN_PROGRESS' });
+        return;
+      }
+    }
+
+    sendJson(res, 400, { error: 'Unsupported provider or action' });
+  } catch (err) {
+    sendJson(res, 502, { error: err instanceof Error ? err.message : 'AI video request failed' });
+  }
+}

@@ -1,5 +1,6 @@
 import { type AspectRatio, ASPECT_DIMENSIONS, type ColorAdjustments, type FilterPreset, type MediaAsset, type TimelineClip, type Track } from '../types/editor';
 import { renderAiSceneFrame } from '../utils/aiVideoEngine';
+import { mapCurveProgress } from '../utils/speedCurve';
 
 export interface RenderContextData {
   clips: TimelineClip[];
@@ -218,24 +219,25 @@ export function renderFrame(
           ? Math.min((W * 0.55) / naturalW, (H * 0.55) / naturalH)
           : Math.max(W / naturalW, H / naturalH);
 
-        // Apply Ken Burns / image motion presets
+        // Apply Ken Burns / image motion presets with REAL CapCut Speed Curve warping!
+        const warpedP = mapCurveProgress(clip.speedCurve, progress);
         let motionScale = 1;
         let motionOffsetX = 0;
         let motionOffsetY = 0;
         if (clip.motion === 'zoom-in') {
-          motionScale = 1 + 0.14 * progress;
+          motionScale = 1 + 0.16 * warpedP;
         } else if (clip.motion === 'zoom-out') {
-          motionScale = 1.14 - 0.14 * progress;
+          motionScale = 1.16 - 0.16 * warpedP;
         } else if (clip.motion === 'pan-left') {
-          motionScale = 1.12;
-          motionOffsetX = (0.5 - progress) * W * 0.08;
+          motionScale = 1.13;
+          motionOffsetX = (0.5 - warpedP) * W * 0.085;
         } else if (clip.motion === 'pan-right') {
-          motionScale = 1.12;
-          motionOffsetX = (progress - 0.5) * W * 0.08;
+          motionScale = 1.13;
+          motionOffsetX = (warpedP - 0.5) * W * 0.085;
         } else if (clip.motion === 'ken-burns') {
-          motionScale = 1.02 + 0.12 * progress;
-          motionOffsetX = (progress - 0.5) * W * 0.05;
-          motionOffsetY = (0.5 - progress) * H * 0.03;
+          motionScale = 1.02 + 0.14 * warpedP;
+          motionOffsetX = (warpedP - 0.5) * W * 0.055;
+          motionOffsetY = (0.5 - warpedP) * H * 0.032;
         }
 
         // Beat-shake CapCut bass punch synced to BPM!
@@ -423,7 +425,15 @@ export function renderFrame(
       );
       ctx.translate(-W / 2, -H / 2);
       ctx.filter = buildFilterString(clip.color);
-      renderAiSceneFrame(ctx, W, H, clip.aiSceneData, localTime, progress, refEl || null);
+      renderAiSceneFrame(
+        ctx,
+        W,
+        H,
+        clip.aiSceneData,
+        localTime,
+        mapCurveProgress(clip.speedCurve, progress),
+        refEl || null
+      );
       ctx.filter = 'none';
       ctx.restore();
 

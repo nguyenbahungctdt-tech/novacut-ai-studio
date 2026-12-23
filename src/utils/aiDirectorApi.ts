@@ -1,0 +1,235 @@
+import type {
+  AiVideoStyle,
+  ApiSettings,
+  AspectRatio,
+  CameraMotion,
+  LightingMood,
+  SceneEnvironment,
+  ShotType,
+} from '../types/editor';
+
+export interface DirectorPromptInput {
+  shotType: ShotType;
+  lensSpec: string;
+  subjectAction: string;
+  environment: SceneEnvironment;
+  visualBrief: string;
+  camera: CameraMotion;
+  lighting: LightingMood;
+  style: AiVideoStyle;
+  characterLock?: string;
+}
+
+const CAMERA_EN: Record<CameraMotion, string> = {
+  'zoom-in': 'smooth slow dolly-in push toward subject',
+  'zoom-out': 'cinematic pull-back crane reveal widening the frame',
+  'pan-right': 'fluid lateral tracking pan following the action from left to right',
+  orbit: 'stabilized 180-degree orbital steadicam shot around the subject',
+  handheld: 'organic documentary handheld camera with subtle micro-motion',
+};
+
+const LIGHTING_EN: Record<LightingMood, string> = {
+  'golden-hour': 'warm golden hour sunlight, soft volumetric rays, long natural shadows',
+  'blue-hour': 'twilight blue hour ambient sky, crisp rim lighting, deep atmospheric contrast',
+  'volumetric-fog': 'dense drifting volumetric mountain mist, diffused backlight through clouds',
+  'neon-rain': 'wet asphalt reflections, glowing neon lantern rim light, night bokeh',
+  'natural-day': 'soft diffused natural daylight, realistic skin tones and true foliage color',
+  'studio-key': 'cinematic three-point studio key lighting, warm practical background accents',
+};
+
+const ENV_SEARCH_EN: Record<SceneEnvironment, string> = {
+  'mountain-mist': 'Vietnam highland sunrise sea of clouds mountain landscape',
+  'sunrise-bay': 'Ha Long Bay Vietnam sunrise wooden boat emerald water',
+  'forest-waterfall': 'Vietnam tropical jungle waterfall mist lush forest',
+  'cafe-food': 'cozy Vietnamese coffee shop mountain view warm lighting',
+  'studio-podcast': 'modern podcast recording studio microphone moody lighting',
+  'golden-city': 'Ho Chi Minh City Saigon sunset skyline river golden hour',
+  'neon-night': 'Hoi An Vietnam night market glowing lanterns street',
+  'starlight-ridge': 'milky way starry night sky mountains camp Vietnam',
+  'ocean-waves': 'Vietnam tropical beach turquoise ocean waves aerial',
+  'forest-light': 'sunbeams pine forest Da Lat Vietnam morning fog',
+};
+
+const STYLE_EN: Record<AiVideoStyle, string> = {
+  cinematic: 'shot on ARRI Alexa 65, 24fps, Kodak Vision3 500T film grain, shallow depth of field, photorealistic',
+  documentary: 'National Geographic documentary cinematography, crisp natural textures, authentic colors, photorealistic',
+  cyberpunk: 'anamorphic neon cinematography, rain reflections, sharp contrast, photorealistic',
+  anime: 'warm sunset cinematic film color grading, dreamy golden atmosphere, photorealistic',
+  dreamscape: 'ethereal misty aerial landscape cinematography, soft halation, photorealistic',
+  product: 'commercial luxury travel film, ultra-sharp 4K HDR, clean studio highlights, photorealistic',
+};
+
+/**
+ * Builds an industry-standard generative video prompt following Google Veo 3.1 / Kling 4.0 structure:
+ * [Shot Size + Lens] + [Subject & Consistent Lock] + [Physical Action & Motion] +
+ * [Environment/Context] + [Camera Rig] + [Lighting/Atmosphere] + [Film Stock].
+ */
+export function buildDirectorPrompt(input: DirectorPromptInput): string {
+  const parts = [
+    `${input.shotType} shot, ${input.lensSpec}`,
+    input.characterLock ? `Subject: ${input.characterLock}` : '',
+    `Action: ${input.subjectAction || input.visualBrief}`,
+    `Setting: ${ENV_SEARCH_EN[input.environment]}`,
+    `Camera: ${CAMERA_EN[input.camera]}`,
+    `Lighting: ${LIGHTING_EN[input.lighting]}`,
+    STYLE_EN[input.style],
+  ].filter(Boolean);
+  return parts.join('. ');
+}
+
+export function getEnvironmentStockQuery(env: SceneEnvironment, extraHint = ''): string {
+  const base = ENV_SEARCH_EN[env] || 'Vietnam landscape sunrise';
+  const cleanHint = extraHint.replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
+  if (/ha long|hạ long/i.test(cleanHint)) return 'Ha Long Bay sunrise boat';
+  if (/sài gòn|saigon|hồ chí minh/i.test(cleanHint)) return 'Ho Chi Minh City sunset skyline';
+  if (/đà lạt|da lat/i.test(cleanHint)) return 'Da Lat pine forest morning fog';
+  if (/hội an|hoi an/i.test(cleanHint)) return 'Hoi An lanterns night Vietnam';
+  if (/sapa|sa pa|mù cang chải|ruộng bậc thang/i.test(cleanHint)) return 'Sapa rice terraces clouds sunrise';
+  if (/cà phê|coffee/i.test(cleanHint)) return 'Vietnamese coffee cup wooden table';
+  return base;
+}
+
+export interface KeyframeResult {
+  imageUrl: string | null;
+  provider: string;
+  credit: string;
+}
+
+/**
+ * Calls serverless /api/ai-image (Fal FLUX -> OpenAI -> Gemini Imagen -> Wikimedia real photo fallback).
+ */
+export async function requestSceneKeyframe(opts: {
+  prompt: string;
+  searchQuery: string;
+  aspectRatio: AspectRatio;
+  apiSettings: ApiSettings;
+}): Promise<KeyframeResult> {
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 14000);
+    const resp = await fetch('/api/ai-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        prompt: opts.prompt,
+        searchQuery: opts.searchQuery,
+        aspectRatio: opts.aspectRatio,
+        falApiKey: opts.apiSettings.falApiKey || '',
+        geminiApiKey: opts.apiSettings.geminiApiKey || '',
+        openaiApiKey: opts.apiSettings.openaiApiKey || '',
+      }),
+    });
+    window.clearTimeout(timer);
+    if (!resp.ok) return { imageUrl: null, provider: 'offline', credit: 'Dakken 2.5D Engine' };
+    const data = (await resp.json()) as KeyframeResult;
+    return {
+      imageUrl: data.imageUrl || null,
+      provider: data.provider || 'cinema-procedural',
+      credit: data.credit || 'Dakken 2.5D Engine',
+    };
+  } catch {
+    return { imageUrl: null, provider: 'offline', credit: 'Dakken 2.5D Engine' };
+  }
+}
+
+export function detectActiveVideoProvider(apiSettings: ApiSettings): {
+  provider: 'fal' | 'runway' | 'gemini-veo' | 'auto-free';
+  label: string;
+  hasCloudMp4: boolean;
+} {
+  if (apiSettings.falApiKey?.trim()) {
+    const m = apiSettings.preferredVideoModel || '';
+    const modelName = m.includes('veo3.1')
+      ? 'Google Veo 3.1'
+      : m.includes('wan-3.0')
+      ? 'Wan 3.0'
+      : m.includes('minimax')
+      ? 'MiniMax H3 Max'
+      : 'Kling 2.6 Pro';
+    return { provider: 'fal', label: `${modelName} (MP4 thật qua Fal.ai)`, hasCloudMp4: true };
+  }
+  if (apiSettings.runwayApiKey?.trim()) {
+    return { provider: 'runway', label: 'Runway Gen-4 Turbo (MP4 thật)', hasCloudMp4: true };
+  }
+  if (apiSettings.geminiApiKey?.trim()) {
+    return { provider: 'gemini-veo', label: 'Google Gemini Veo (MP4 thật)', hasCloudMp4: true };
+  }
+  return {
+    provider: 'auto-free',
+    label: 'Đạo diễn 2.5D Chân thực (Ảnh thật + Camera Rig + Vật lý)',
+    hasCloudMp4: false,
+  };
+}
+
+/**
+ * Submits & polls a real generative AI video job (Kling / Veo 3.1 / Runway Gen-4 / Wan 3.0 / MiniMax H3).
+ */
+export async function requestRealCloudVideo(opts: {
+  prompt: string;
+  imageUrl?: string;
+  aspectRatio: AspectRatio;
+  duration: number;
+  apiSettings: ApiSettings;
+  onStatus?: (msg: string) => void;
+}): Promise<{ videoUrl: string; providerLabel: string }> {
+  const detected = detectActiveVideoProvider(opts.apiSettings);
+  if (!detected.hasCloudMp4) {
+    throw new Error('Chưa nhập API Key video AI (Fal.ai / Runway / Gemini) trong Cài đặt AI.');
+  }
+
+  opts.onStatus?.(`Đang gửi lệnh render đến ${detected.label}...`);
+  const submitResp = await fetch('/api/ai-video', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'submit',
+      provider: detected.provider,
+      model: opts.apiSettings.preferredVideoModel,
+      prompt: opts.prompt,
+      imageUrl: opts.imageUrl,
+      aspectRatio: opts.aspectRatio,
+      duration: opts.duration,
+      falApiKey: opts.apiSettings.falApiKey || '',
+      runwayApiKey: opts.apiSettings.runwayApiKey || '',
+      geminiApiKey: opts.apiSettings.geminiApiKey || '',
+    }),
+  });
+  const submitData = (await submitResp.json()) as {
+    requestId?: string;
+    statusUrl?: string;
+    responseUrl?: string;
+    error?: string;
+  };
+  if (!submitResp.ok || !submitData.requestId) {
+    throw new Error(submitData.error || 'Không thể khởi tạo tác vụ render video AI.');
+  }
+
+  // Poll up to ~3 minutes
+  for (let attempt = 1; attempt <= 45; attempt++) {
+    await new Promise((r) => window.setTimeout(r, 4000));
+    opts.onStatus?.(`Đang render video AI (${detected.label})... ${Math.min(96, attempt * 4)}%`);
+    const stResp = await fetch('/api/ai-video', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'status',
+        provider: detected.provider,
+        requestId: submitData.requestId,
+        statusUrl: submitData.statusUrl,
+        responseUrl: submitData.responseUrl,
+        falApiKey: opts.apiSettings.falApiKey || '',
+        runwayApiKey: opts.apiSettings.runwayApiKey || '',
+        geminiApiKey: opts.apiSettings.geminiApiKey || '',
+      }),
+    });
+    const stData = (await stResp.json()) as { status?: string; videoUrl?: string; error?: string };
+    if (stData.status === 'COMPLETED' && stData.videoUrl) {
+      return { videoUrl: stData.videoUrl, providerLabel: detected.label };
+    }
+    if (stData.status === 'FAILED') {
+      throw new Error(stData.error || 'Render video AI thất bại.');
+    }
+  }
+  throw new Error('Hết thời gian chờ render video AI — vui lòng thử lại.');
+}

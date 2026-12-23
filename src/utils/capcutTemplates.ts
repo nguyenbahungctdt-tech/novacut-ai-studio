@@ -3,6 +3,7 @@ import type {
   EffectPreset,
   FilterPreset,
   MotionPreset,
+  SpeedCurvePreset,
   TextAnimation,
   TransitionType,
 } from '../types/editor';
@@ -10,27 +11,30 @@ import type { SynthPresetId } from './audioSynth';
 
 export type TemplateCategory =
   | 'all'
-  | 'travel'
   | 'beat-sync'
+  | 'travel'
   | 'food'
   | 'vlog'
   | 'cinematic'
   | 'promo'
   | 'quote'
-  | 'romance';
+  | 'romance'
+  | 'china-trend';
 
 export interface CapCutTemplate {
   id: string;
-  code: string; // #01..#50
+  code: string; // #01..#56
   name: string;
   category: Exclude<TemplateCategory, 'all'>;
   tag: 'HOT' | 'MỚI' | 'TREND 2026' | 'TOP 1';
   uses: string;
   aspectRatio: AspectRatio;
   duration: number;
+  slotCount: number;
   filter: FilterPreset;
   transition: TransitionType;
   motion: MotionPreset;
+  speedCurve: SpeedCurvePreset;
   effect: EffectPreset;
   effectLabel: string;
   bpm: number;
@@ -49,15 +53,16 @@ export interface CapCutTemplate {
 }
 
 export const TEMPLATE_CATEGORIES: { id: TemplateCategory; label: string }[] = [
-  { id: 'all', label: 'Tất cả (50)' },
-  { id: 'travel', label: 'Du lịch' },
-  { id: 'beat-sync', label: 'Giật nhạc' },
+  { id: 'all', label: 'Tất cả (56)' },
+  { id: 'beat-sync', label: 'Giật nhạc / Velocity' },
+  { id: 'travel', label: 'Du lịch 4K' },
+  { id: 'china-trend', label: 'Trend Trung / Cổ trang' },
+  { id: 'quote', label: '1 Ảnh + Lyrics' },
+  { id: 'romance', label: 'Tình yêu / Kỷ niệm' },
+  { id: 'cinematic', label: 'Điện ảnh' },
   { id: 'food', label: 'Ẩm thực' },
   { id: 'vlog', label: 'Vlog' },
-  { id: 'cinematic', label: 'Điện ảnh' },
-  { id: 'promo', label: 'Bán hàng' },
-  { id: 'quote', label: 'Quote' },
-  { id: 'romance', label: 'Kỷ niệm' },
+  { id: 'promo', label: 'Biến hình / Bán hàng' },
 ];
 
 const EFFECT_LABELS: Record<EffectPreset, string> = {
@@ -186,7 +191,26 @@ const SEEDS: RawTemplateSeed[] = [
   ['Sinh Nhật Rực Rỡ Bùng Nổ', 'romance', 'TREND 2026', '162.3K', '9:16', 'vivid', 'zoom-in', 'zoom-out', 'countdown-321', 'pop', '#FDE047', '#F43F5E', 'HAPPY BIRTHDAY', '#f43f5e', 'upbeat-vlog', [3.0, 2.2, 2.6, 3.2], ['CHÚC MỪNG SINH NHẬT RỰC RỠ!', 'Tuổi mới thật nhiều niềm vui và thành công!'], 'linear-gradient(135deg,#be123c,#fbbf24)', 1],
   ['Wedding Highlight Điện Ảnh', 'romance', 'HOT', '207.9K', '16:9', 'warm-gold', 'fade', 'ken-burns', 'light-leaks', 'fade', '#FFFFFF', '#FDE047', 'WEDDING FILM', '#d97706', 'romantic-piano', [5.0, 5.0, 5.5], ['Ngày chung đôi đẹp như cổ tích', 'Mãi bên nhau trọn đời'], 'linear-gradient(135deg,#451a03,#fbbf24)', 0],
   ['Recap Năm Cũ Nhìn Lại Hành Trình', 'romance', 'TOP 1', '389.5K', '9:16', 'cinematic', 'zoom-in', 'ken-burns', 'film-frame', 'karaoke', '#FFFFFF', '#00D4C8', 'YEAR RECAP', '#00D4C8', 'cinematic-pad', [3.2, 2.6, 2.6, 3.6, 4.0], ['Cảm ơn một năm đầy trải nghiệm đáng nhớ', 'Chào đón hành trình mới rực rỡ hơn nữa!'], 'linear-gradient(135deg,#0c2d48,#f59e0b)', 1],
+  // 9. Trend Trung / Cổ Trang & Siêu Viral CapCut VN 2026 (#51 - #56)
+  ['Bất Nhiễm — Slow Velocity Cổ Trang', 'china-trend', 'TOP 1', '612.4K', '9:16', 'cinematic', 'fade', 'ken-burns', 'snow-petals', 'fade', '#FFFFFF', '#FDA4AF', 'BẤT NHIỄM', '#be123c', 'nature-flute', [3.2, 1.8, 1.4, 2.2, 3.6], ['Gió thổi hoa rơi giữa trời thu...', 'Một ánh nhìn lưu luyến ngàn năm'], 'linear-gradient(135deg,#3b0764,#be123c)', 0],
+  ['Hồng Chiêu Nguyện — Đỏ Đen Viral', 'china-trend', 'HOT', '254.0K', '9:16', 'warm-gold', 'zoom-in', 'zoom-in', 'flash-white', 'pop', '#FDE047', '#F43F5E', 'HỒNG CHIÊU', '#dc2626', 'vinahouse-drop', [2.0, 0.9, 0.9, 1.2, 2.0, 2.8], ['ÁO ĐỎ ĐỘC BƯỚC...', 'TRONG GIÓ MÂY NGÀN NĂM!'], 'linear-gradient(135deg,#450a0a,#dc2626)', 1],
+  ['PARANO VELOCITY — 4 Clips Smooth SlowMo', 'beat-sync', 'TOP 1', '2.0M', '9:16', 'cyber-teal', 'zoom-in', 'zoom-in', 'beat-shake', 'pop', '#FFFFFF', '#00D4C8', 'PARANO 4K', '#00D4C8', 'velocity-phonk', [1.8, 0.8, 0.8, 1.4, 0.8, 1.8, 2.6], ['4 CLIPS SMOOTH SLOWMO 4K', 'BẮT ĐÚNG NHỊP DROP!'], 'linear-gradient(135deg,#020617,#0ea5e9)', 2],
+  ['MẪU BEAT CUỐN 6 ẢNH — Trend VN', 'beat-sync', 'HOT', '209.9K', '9:16', 'teal-orange', 'wipe', 'ken-burns', 'flash-white', 'karaoke', '#FFFFFF', '#F59E0B', 'BEAT 6 ẢNH', '#f59e0b', 'vinahouse-drop', [2.2, 1.1, 1.1, 1.1, 1.1, 2.4], ['Chạm nhẹ vào khoảnh khắc đẹp nhất', '6 ảnh biến hình cực cuốn!'], 'linear-gradient(135deg,#0f172a,#f59e0b)', 1],
+  ['Yêu Em Hơn Mỗi Ngày — 1 Ảnh + Lyrics', 'romance', 'TOP 1', '514.2K', '9:16', 'pastel', 'fade', 'ken-burns', 'glow-bloom', 'karaoke', '#FFFFFF', '#FB7185', 'LYRICS TREND', '#f43f5e', 'romantic-piano', [4.5, 4.5, 5.0], ['Chỉ cần bên em mỗi ngày bình yên', 'Mọi giông bão ngoài kia đều hóa dịu dàng...'], 'linear-gradient(135deg,#4c0519,#fb7185)', 1],
+  ['[9] Dù Cho Tận Thế — Nhịp Biến Hình', 'quote', 'TREND 2026', '194.6K', '9:16', 'noir', 'zoom-in', 'zoom-out', 'light-leaks', 'karaoke', '#FFFFFF', '#00D4C8', 'DÙ CHO TẬN THẾ', '#0f172a', 'deep-quote', [2.4, 1.2, 1.2, 1.2, 1.2, 1.2, 1.6, 2.2, 3.0], ['Dù cho tận thế vẫn yêu em...', 'Đoạn điệp khúc làm tan chảy triệu tim'], 'linear-gradient(135deg,#090d11,#0e7490)', 2],
 ];
+
+function inferSpeedCurve(category: Exclude<TemplateCategory, 'all'>, effect: EffectPreset, idx: number): SpeedCurvePreset {
+  if (effect === 'beat-shake' || effect === 'rgb-glitch') {
+    return idx % 2 === 0 ? 'jump-cut' : 'flash-in';
+  }
+  if (category === 'beat-sync') return 'hero-time';
+  if (category === 'china-trend') return 'bullet';
+  if (category === 'cinematic') return idx % 2 === 0 ? 'montage' : 'bullet';
+  if (category === 'promo') return 'flash-out';
+  if (category === 'travel') return idx % 2 === 0 ? 'montage' : 'hero-time';
+  return 'none';
+}
 
 export const BUILTIN_50_TEMPLATES: CapCutTemplate[] = SEEDS.map((s, idx) => {
   const cutPattern = s[15];
@@ -201,9 +225,11 @@ export const BUILTIN_50_TEMPLATES: CapCutTemplate[] = SEEDS.map((s, idx) => {
     uses: s[3],
     aspectRatio: s[4],
     duration: totalDur,
+    slotCount: cutPattern.length,
     filter: s[5],
     transition: s[6],
     motion: s[7],
+    speedCurve: inferSpeedCurve(s[1], s[8], idx),
     effect: s[8],
     effectLabel: EFFECT_LABELS[s[8]],
     bpm: musicInfo.bpm,
@@ -218,7 +244,7 @@ export const BUILTIN_50_TEMPLATES: CapCutTemplate[] = SEEDS.map((s, idx) => {
     captionLines: s[16],
     previewGradient: s[17],
     previewImage: SAMPLE_IMGS[s[18] % SAMPLE_IMGS.length],
-    updatedAt: '2026-12-22',
+    updatedAt: '2026-12-23',
   };
 });
 

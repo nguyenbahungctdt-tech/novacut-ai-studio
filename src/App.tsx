@@ -49,7 +49,14 @@ function loadApiSettings(): ApiSettings {
   } catch {
     // ignore
   }
-  return { geminiApiKey: '', openaiApiKey: '', elevenLabsApiKey: '', runwayApiKey: '' };
+  return {
+    geminiApiKey: '',
+    openaiApiKey: '',
+    elevenLabsApiKey: '',
+    runwayApiKey: '',
+    falApiKey: '',
+    preferredVideoModel: 'fal-ai/kling-video/v2.6/pro/text-to-video',
+  };
 }
 
 export function App() {
@@ -858,6 +865,7 @@ export function App() {
             duration: segDur,
             transitionIn: idx === 0 ? 'none' : tpl.transition,
             motion: base.type === 'image' ? tpl.motion : base.motion,
+            speedCurve: tpl.speedCurve,
             effect: tpl.effect,
             effectBpm: tpl.bpm,
             color: { ...base.color, filter: tpl.filter, vignette: 20 },
@@ -880,6 +888,7 @@ export function App() {
             duration: segDur,
             trimStart: 0,
             speed: 1,
+            speedCurve: tpl.speedCurve,
             volume: 1,
             fadeIn: i === 0 ? 0 : Math.min(0.12, segDur * 0.15),
             fadeOut: Math.min(0.16, segDur * 0.2),
@@ -995,7 +1004,7 @@ export function App() {
       setMobileSheet('none');
       setIsPlaying(true);
       showToast(
-        `Đã áp Mẫu ${tpl.code}: ${tpl.name} (${tpl.effectLabel} • ${tpl.musicLabel} ${tpl.bpm} BPM • ${nextVideoClips.length} nhịp cắt)!`
+        `Đã áp Mẫu ${tpl.code}: ${tpl.name} (${tpl.effectLabel} • ${tpl.speedCurve} • ${tpl.musicLabel} ${tpl.bpm} BPM • ${nextVideoClips.length} nhịp)!`
       );
     },
     [assets, clips, pushHistory, showToast]
@@ -1226,7 +1235,8 @@ export function App() {
     apiSettings.geminiApiKey ||
       apiSettings.openaiApiKey ||
       apiSettings.elevenLabsApiKey ||
-      apiSettings.runwayApiKey
+      apiSettings.runwayApiKey ||
+      apiSettings.falApiKey
   );
 
   const navItems: { id: LeftTab; label: string; icon: React.ReactNode; ai?: boolean }[] = [
@@ -1329,6 +1339,7 @@ export function App() {
                 aspectRatio={aspectRatio}
                 apiSettings={apiSettings}
                 onUploadFiles={handleUploadFiles}
+                onOpenSettings={() => setShowSettings(true)}
                 onLongFormGenerated={(res, opts) => {
                   void handleLongFormGenerated(res, opts);
                   setMobileSheet('none');

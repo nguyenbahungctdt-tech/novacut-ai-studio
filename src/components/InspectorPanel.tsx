@@ -15,11 +15,13 @@ import {
   DEFAULT_TRANSFORM,
   type EffectPreset,
   type MotionPreset,
+  type SpeedCurvePreset,
   type TextAnimation,
   type TimelineClip,
   type TransitionType,
 } from '../types/editor';
 import type { TranslationDict } from '../i18n/translations';
+import { buildCurveSvgPath, SPEED_CURVE_LIST } from '../utils/speedCurve';
 
 interface InspectorPanelProps {
   clip: TimelineClip | null;
@@ -349,6 +351,58 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }
                 className="range-slider"
               />
+            </div>
+          )}
+
+          {isMediaVisual && (
+            <div className="field-group">
+              <div className="field-label">
+                <span>Đường cong tốc độ (CapCut Curve)</span>
+                <span className="field-value" style={{ color: '#00d4c8' }}>
+                  {SPEED_CURVE_LIST.find((c) => c.id === (clip.speedCurve || 'none'))?.label}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                {SPEED_CURVE_LIST.map((curve) => {
+                  const active = (clip.speedCurve || 'none') === curve.id;
+                  return (
+                    <button
+                      key={curve.id}
+                      title={curve.desc}
+                      onClick={() =>
+                        onUpdateClip(clip.id, (prev) => ({
+                          ...prev,
+                          speedCurve: curve.id as SpeedCurvePreset,
+                        }))
+                      }
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: 2,
+                        padding: '4px 2px',
+                        borderRadius: 6,
+                        background: active ? 'rgba(0,212,200,0.16)' : '#11151d',
+                        border: active ? '1px solid #00d4c8' : '1px solid rgba(255,255,255,0.1)',
+                        color: active ? '#00d4c8' : '#cbd5e1',
+                        fontSize: 9.5,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <svg width={44} height={16} viewBox="0 0 88 28">
+                        <path
+                          d={buildCurveSvgPath(curve.id, 88, 28)}
+                          fill="none"
+                          stroke={active ? '#00d4c8' : '#f59e0b'}
+                          strokeWidth="3"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <span>{curve.label.replace(' (1.0x)', '')}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
