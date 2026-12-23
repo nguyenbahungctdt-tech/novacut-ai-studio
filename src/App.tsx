@@ -23,6 +23,7 @@ import type { CapCutTemplate } from './utils/capcutTemplates';
 import type { UrlVideoDubResult } from './utils/urlVideoDubber';
 import { getVoiceById } from './utils/voiceCast';
 import { initNativeMobileShell, saveOrShareTextFile } from './utils/nativeExport';
+import { stitchVideoAssetsToClips } from './utils/videoChainEngine';
 import { uid } from './utils/time';
 import { TopBar } from './components/TopBar';
 import { PreviewStage } from './components/PreviewStage';
@@ -1341,6 +1342,20 @@ export function App() {
                 assets={assets}
                 onUploadFiles={handleUploadFiles}
                 onAddAssetToTimeline={handleAddAssetToTimeline}
+                onStitchAllVideos={(videoAssets) => {
+                  pushHistory();
+                  const stitched = stitchVideoAssetsToClips(videoAssets, 'fade');
+                  setClips((prev) => [
+                    ...prev.filter((c) => c.trackId !== 'track-video'),
+                    ...stitched,
+                  ]);
+                  setCurrentTime(0);
+                  const total = stitched.reduce((acc, c) => acc + c.duration, 0);
+                  showToast(
+                    `Đã ghép liền mạch ${stitched.length} clip thành 1 phim dài (${Math.round(total)}s) với chuyển cảnh & màu điện ảnh đồng nhất!`
+                  );
+                }}
+                onNotify={showToast}
               />
             )}
             {activeTab === 'templates' && (

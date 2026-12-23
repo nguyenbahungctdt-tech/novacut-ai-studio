@@ -1,24 +1,40 @@
 import React, { useRef, useState } from 'react';
-import { Film, Image as ImageIcon, Music, Plus, Upload, Layers } from 'lucide-react';
+import { Film, Image as ImageIcon, Music, Plus, Upload, Layers, Link2, Camera } from 'lucide-react';
 import type { MediaAsset } from '../../types/editor';
 import { formatTimecode } from '../../utils/time';
+import { downloadDataUrl, extractVideoLastFrame } from '../../utils/videoChainEngine';
 
 interface MediaPanelProps {
   assets: MediaAsset[];
   onUploadFiles: (files: FileList) => void;
   onAddAssetToTimeline: (asset: MediaAsset, asOverlay?: boolean) => void;
+  onStitchAllVideos?: (videoAssets: MediaAsset[]) => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const MediaPanel: React.FC<MediaPanelProps> = ({
   assets,
   onUploadFiles,
   onAddAssetToTimeline,
+  onStitchAllVideos,
+  onNotify,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [filter, setFilter] = useState<'all' | 'video' | 'image' | 'audio'>('all');
 
   const filtered = assets.filter((a) => (filter === 'all' ? true : a.type === filter));
+  const videoAssets = assets.filter((a) => a.type === 'video');
+
+  const handleSaveLastFrame = async (asset: MediaAsset) => {
+    const frame = await extractVideoLastFrame(asset.url);
+    if (frame) {
+      downloadDataUrl(frame, `khung-cuoi-${asset.name.replace(/[^a-zA-Z0-9_-]/g, '_')}.jpg`);
+      onNotify?.('Đã lưu khung hình cuối! Tải ảnh này lên Gemini/Kling để tạo cảnh nối tiếp mượt mà.');
+    } else {
+      onNotify?.('Không trích xuất được khung cuối (video khác tên miền hoặc chưa sẵn sàng).');
+    }
+  };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -58,6 +74,18 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({
           }}
         />
       </div>
+
+      {onStitchAllVideos && videoAssets.length >= 2 && (
+        <button
+          id="btn-stitch-all-videos"
+          className="btn btn-amber btn-full btn-sm"
+          style={{ justifyContent: 'center', fontWeight: 700 }}
+          onClick={() => onStitchAllVideos(videoAssets)}
+          title="Ghép toàn bộ clip ngắn (Gemini / Veo / Kling) thành 1 video dài mượt mà trên Timeline"
+        >
+          <Link2 size={13} /> Ghép {videoAssets.length} Video thành 1 phim dài (Chuyển cảnh mượt)
+        </button>
+      )}
 
       <div style={{ display: 'flex', gap: 5 }}>
         {(['all', 'video', 'image', 'audio'] as const).map((tab) => (
@@ -103,7 +131,17 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({
               <span className="media-name" title={asset.name}>
                 {asset.name}
               </span>
-              <div style={{ display: 'flex', gap: 4 }}>
+              <div style={{ display: 'flex', gap: 3 }}>
+                {asset.type === 'video' && (
+                  <button
+                    className="btn btn-sm"
+                    style={{ padding: '2px 5px', height: 22 }}
+                    title="Tải khung hình cuối để nối tiếp cảnh trên Gemini / Kling"
+                    onClick={() => void handleSaveLastFrame(asset)}
+                  >
+                    <Camera size={11} />
+                  </button>
+                )}
                 {(asset.type === 'image' || asset.type === 'video') && (
                   <button
                     className="btn btn-sm"

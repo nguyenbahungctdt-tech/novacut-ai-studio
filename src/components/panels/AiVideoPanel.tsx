@@ -17,6 +17,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
+  Link2,
 } from 'lucide-react';
 import type {
   AiRenderMode,
@@ -45,6 +46,11 @@ import {
   type GeminiDirectorNotes,
 } from '../../utils/aiDirectorApi';
 import { DIRECTOR_PRESET_CATEGORIES } from '../../utils/directorPresets';
+import {
+  buildContinuationPrompt,
+  downloadDataUrl,
+  extractVideoLastFrame,
+} from '../../utils/videoChainEngine';
 import { getVoiceById, VOICE_CAST } from '../../utils/voiceCast';
 import { speakBrowserPreview } from '../../utils/ttsEngine';
 import { uid } from '../../utils/time';
@@ -280,25 +286,51 @@ Hãy suy nghĩ mạch truyện 3 hồi, viết Storyboard chi tiết bằng Ti�
       const baseScenes = draftRes?.scenes || scriptScenes;
       if (baseScenes.length === 0) return;
 
-      // Optional auto-Veo video rendering if enabled in Gemini Connect settings
+      // Optional auto-AI video rendering with TRUE LAST-FRAME SCENE CHAINING (like Gemini Scene Extension!)
       const scenesReady = [...baseScenes];
       if (apiSettings.geminiAutoVeo) {
-        for (let i = 0; i < Math.min(scenesReady.length, 4); i++) {
+        let prevLastFrame: string | undefined;
+        let prevScene: EditableScriptScene | undefined;
+        const maxChain = Math.min(scenesReady.length, 6);
+        for (let i = 0; i < maxChain; i++) {
           const sc = scenesReady[i];
-          setProgress(22 + i * 10);
-          setStatusText(`Bước 2/4: Gemini Omni 1.2 Flash / Veo đang render Video MP4 cảnh ${i + 1}/${Math.min(scenesReady.length, 4)}...`);
+          setProgress(20 + Math.round((i / maxChain) * 35));
+          setStatusText(
+            prevLastFrame
+              ? `Bước 2/4: Đang nối liền mạch từ khung cuối cảnh ${i} → cảnh ${i + 1}/${maxChain}...`
+              : `Bước 2/4: Đang render Video AI cảnh ${i + 1}/${maxChain}...`
+          );
+          const chainPrompt =
+            prevScene && prevLastFrame
+              ? buildContinuationPrompt({
+                  prevTitle: prevScene.title,
+                  prevAction: prevScene.actionDesc || prevScene.visualBrief,
+                  nextTitle: sc.title,
+                  nextAction: sc.actionDesc || sc.visualBrief,
+                  characterLock: draftRes?.directorNotes.characterSheet || characterLock.trim() || undefined,
+                })
+              : sc.directorPrompt || sc.visualBrief;
           try {
             const vRes = await requestRealCloudVideo({
-              prompt: sc.directorPrompt || sc.visualBrief,
-              imageUrl: sc.generatedImageUrl,
+              prompt: chainPrompt,
+              imageUrl: prevLastFrame || sc.generatedImageUrl,
               aspectRatio,
               duration: 6,
               apiSettings,
               onStatus: (m) => setStatusText(m),
             });
-            scenesReady[i] = { ...sc, generatedVideoUrl: vRes.videoUrl };
+            scenesReady[i] = {
+              ...sc,
+              generatedVideoUrl: vRes.videoUrl,
+              generatedImageUrl: prevLastFrame || sc.generatedImageUrl,
+              videoSourceKind: 'ai-mp4',
+            };
+            prevScene = scenesReady[i];
+            // Extract exact final frame of this clip to seed the next clip seamlessly!
+            const extracted = await extractVideoLastFrame(vRes.videoUrl);
+            prevLastFrame = extracted || undefined;
           } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Omni/Veo cần bật thanh toán';
+            const msg = err instanceof Error ? err.message : 'Video AI cần bật thanh toán';
             onNotify(`Cảnh ${i + 1}: ${msg} — tự động chuyển sang Video Stock / Hoạt cảnh sống!`);
           }
         }
@@ -1082,6 +1114,45 @@ Hãy suy nghĩ mạch truyện 3 hồi, viết Storyboard chi tiết bằng Ti�
                       {isBusy ? <Loader2 size={10} /> : <Wand2 size={10} />} Render MP4 AI
                     </button>
                   </div>
+                  {sc.index > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost btn-full"
+                      style={{
+                        fontSize: 9.5,
+                        padding: '3px 6px',
+                        justifyContent: 'center',
+                        border: '1px dashed rgba(56,189,248,0.45)',
+                        color: '#7dd3fc',
+                      }}
+                      onClick={async () => {
+                        const prev = scriptScenes.find((x) => x.index === sc.index - 1);
+                        if (!prev) return;
+                        const contPrompt = buildContinuationPrompt({
+                          prevTitle: prev.title,
+                          prevAction: prev.actionDesc || prev.visualBrief,
+                          nextTitle: sc.title,
+                          nextAction: sc.actionDesc || sc.visualBrief,
+                          characterLock: characterLock.trim() || undefined,
+                        });
+                        void navigator.clipboard?.writeText(contPrompt);
+                        if (prev.generatedVideoUrl) {
+                          const frame = await extractVideoLastFrame(prev.generatedVideoUrl);
+                          if (frame) {
+                            updateScene(sc.id, { generatedImageUrl: frame, directorPrompt: contPrompt });
+                            downloadDataUrl(frame, `noi-canh-${prev.index + 1}-sang-${sc.index + 1}.jpg`);
+                            onNotify(
+                              `Đã trích khung cuối Cảnh ${prev.index + 1} làm khung đầu Cảnh ${sc.index + 1} & copy Prompt nối tiếp!`
+                            );
+                            return;
+                          }
+                        }
+                        onNotify(`Đã copy Prompt nối tiếp Cảnh ${prev.index + 1} → Cảnh ${sc.index + 1}!`);
+                      }}
+                    >
+                      <Link2 size={10} /> Nối liền mạch từ khung cuối Cảnh {sc.index} (Copy + Tải khung)
+                    </button>
+                  )}
                 </div>
               );
             })}
