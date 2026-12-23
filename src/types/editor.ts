@@ -238,6 +238,7 @@ export interface ApiSettings {
   preferredVideoProvider?: VideoAiProvider;
   preferredVideoModel?: string;
   preferredGeminiModel?: string;
+  preferredGeminiThinkingLevel?: 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
   geminiAutoVeo?: boolean;
 }
 

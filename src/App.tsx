@@ -57,6 +57,8 @@ function loadApiSettings(): ApiSettings {
     runwayApiKey: '',
     falApiKey: '',
     preferredVideoModel: 'fal-ai/kling-video/v2.6/pro/text-to-video',
+    preferredGeminiModel: 'gemini-helium',
+    preferredGeminiThinkingLevel: 'HIGH',
   };
 }
 

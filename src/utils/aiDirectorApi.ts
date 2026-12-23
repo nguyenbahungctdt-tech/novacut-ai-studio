@@ -199,8 +199,13 @@ export async function requestRealCloudVideo(opts: {
     requestId?: string;
     statusUrl?: string;
     responseUrl?: string;
+    status?: string;
+    videoUrl?: string;
     error?: string;
   };
+  if (submitResp.ok && submitData.status === 'COMPLETED' && submitData.videoUrl) {
+    return { videoUrl: submitData.videoUrl, providerLabel: detected.label };
+  }
   if (!submitResp.ok || !submitData.requestId) {
     throw new Error(submitData.error || 'Không thể khởi tạo tác vụ render video AI.');
   }
@@ -262,8 +267,8 @@ export interface GeminiScriptResult {
 }
 
 /**
- * Calls server-side /api/gemini-script using Gemini 2.5 Thinking to reason through story,
- * lock a consistent characterSheet, and generate a complete multi-shot storyboard!
+ * Calls server-side /api/gemini-script using Gemini Helium / Gemini 4 Neon thinking
+ * to reason through story, lock a consistent characterSheet, and generate a complete multi-shot storyboard!
  */
 export async function requestGeminiThinkingScript(opts: {
   idea: string;
@@ -283,7 +288,8 @@ export async function requestGeminiThinkingScript(opts: {
       body: JSON.stringify({
         action: 'script',
         geminiApiKey: opts.apiSettings.geminiApiKey.trim(),
-        model: opts.apiSettings.preferredGeminiModel || 'gemini-2.5-flash',
+        model: opts.apiSettings.preferredGeminiModel || 'gemini-helium',
+        thinkingLevel: opts.apiSettings.preferredGeminiThinkingLevel || 'HIGH',
         idea: opts.idea,
         genre: opts.genre,
         totalDuration: opts.totalDuration,
