@@ -26,7 +26,10 @@ export const GeminiConnectModal: React.FC<GeminiConnectModalProps> = ({
   onNotify,
 }) => {
   const [apiKey, setApiKey] = useState(settings.geminiApiKey || '');
-  const [model, setModel] = useState(settings.preferredGeminiModel || 'gemini-2.5-flash');
+  const [model, setModel] = useState(settings.preferredGeminiModel || 'gemini-helium');
+  const [thinkingLevel, setThinkingLevel] = useState<
+    'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH'
+  >(settings.preferredGeminiThinkingLevel || 'HIGH');
   const [autoVeo, setAutoVeo] = useState(Boolean(settings.geminiAutoVeo));
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
@@ -52,6 +55,9 @@ export const GeminiConnectModal: React.FC<GeminiConnectModalProps> = ({
       });
       const data = (await resp.json()) as {
         ok?: boolean;
+        hasHelium?: boolean;
+        hasNeon?: boolean;
+        hasOmni?: boolean;
         hasVeo?: boolean;
         hasImagen?: boolean;
         availableModels?: string[];
@@ -63,8 +69,10 @@ export const GeminiConnectModal: React.FC<GeminiConnectModalProps> = ({
           hasVeo: data.hasVeo,
           hasImagen: data.hasImagen,
           message: `Kết nối thành công! Phát hiện ${data.availableModels?.length || 0} mô hình (${
-            data.hasImagen ? 'Imagen 3 ✓' : 'Imagen'
-          } • ${data.hasVeo ? 'Veo Video ✓' : 'Cần bật Billing để dùng Veo'}).`,
+            data.hasHelium ? 'Helium ✓' : 'Helium'
+          } • ${data.hasNeon ? 'Neon ✓' : 'Neon'} • ${
+            data.hasOmni ? 'Omni 1.2 Flash ✓' : data.hasVeo ? 'Veo ✓' : 'Cần Billing cho Video'
+          } • ${data.hasImagen ? 'Imagen ✓' : 'Imagen'}).`,
         });
       } else {
         setTestResult({
@@ -87,11 +95,12 @@ export const GeminiConnectModal: React.FC<GeminiConnectModalProps> = ({
       ...settings,
       geminiApiKey: apiKey.trim(),
       preferredGeminiModel: model,
+      preferredGeminiThinkingLevel: thinkingLevel,
       geminiAutoVeo: autoVeo,
     });
     onNotify(
       apiKey.trim()
-        ? 'Đã kết nối Google Gemini! Sẵn sàng suy nghĩ & tạo video AI hoàn chỉnh.'
+        ? `Đã kết nối Google Gemini (${model} • ${thinkingLevel})! Sẵn sàng tạo video hoàn chỉnh.`
         : 'Đã ngắt kết nối Gemini API Key.'
     );
     onClose();
@@ -99,17 +108,17 @@ export const GeminiConnectModal: React.FC<GeminiConnectModalProps> = ({
 
   const handleCopyWebPrompt = () => {
     const prompt =
-      'Hãy đóng vai Đạo diễn phim AI chuyên nghiệp. Dựa vào ý tưởng của tôi, viết kịch bản 6 phân cảnh bằng Tiếng Việt (gồm: tiêu đề cảnh, lời thoại nhân vật tự nhiên, cỡ cảnh DRONE/WS/MS/CU, ánh sáng, chuyển động máy quay) và prompt Tiếng Anh chuẩn Veo 3 để tạo video chân thật.';
+      'Hãy đóng vai Đạo diễn phim AI chuyên nghiệp (sử dụng suy nghĩ sâu của Gemini Helium / Gemini 4 Neon). Dựa vào ý tưởng của tôi, viết kịch bản 6 phân cảnh bằng Tiếng Việt (gồm: tiêu đề cảnh, lời thoại nhân vật tự nhiên, cỡ cảnh DRONE/WS/MS/CU, ánh sáng, chuyển động máy quay) và prompt Tiếng Anh chuẩn Gemini Omni 1.2 Flash / Veo để tạo video chân thật có âm thanh gốc.';
     void navigator.clipboard?.writeText(prompt);
-    onNotify('Đã sao chép Prompt Đạo diễn cho Gemini Web!');
+    onNotify('Đã sao chép Prompt Đạo diễn cho https://gemini.google.com/ !');
   };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Sparkles size={18} color="#38bdf8" /> Đăng nhập & Kết nối Google Gemini
+            <Sparkles size={18} color="#38bdf8" /> Liên kết Google Gemini (Helium • Neon • Omni 1.2)
           </h2>
           <button className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Đóng">
             <X size={16} />
@@ -129,34 +138,42 @@ export const GeminiConnectModal: React.FC<GeminiConnectModalProps> = ({
             }}
           >
             <div style={{ fontWeight: 700, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <ShieldCheck size={15} color="#38bdf8" /> Quy trình 1 chạm sau khi kết nối Gemini:
+              <ShieldCheck size={15} color="#38bdf8" /> Quy trình 1 chạm với Gemini thế hệ mới:
             </div>
             <div>
-              <strong>1. Gemini Thinking</strong> tự suy nghĩ mạch truyện & khóa ngoại hình nhân vật →{' '}
-              <strong>2. Imagen 3</strong> tạo khung hình chân thật →{' '}
-              <strong>3. Veo (tùy chọn)</strong> tạo chuyển động MP4 thật →{' '}
-              <strong>4. Lồng tiếng Việt + Phụ đề Karaoke + Nhạc nền</strong> tự động lên Timeline!
+              <strong>1. Gemini Helium / 4 Neon</strong> suy nghĩ sâu mạch truyện & khóa ngoại hình nhân vật →{' '}
+              <strong>2. Gemini Omni 1.2 Flash (15s + Âm thanh & Lip-Sync)</strong> hoặc <strong>Imagen</strong> →{' '}
+              <strong>3. Lồng tiếng Việt + Phụ đề Karaoke + Nhạc nền</strong> tự động lên Timeline!
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <a
               href="https://aistudio.google.com/apikey"
               target="_blank"
               rel="noreferrer"
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               style={{ flex: 1, textDecoration: 'none', justifyContent: 'center' }}
             >
-              <ExternalLink size={14} /> 1. Đăng nhập Google AI Studio lấy Key (Miễn phí)
+              <ExternalLink size={13} /> Lấy Key AI Studio (Miễn phí)
             </a>
-            <button className="btn" onClick={handleCopyWebPrompt} title="Copy prompt dùng trên gemini.google.com">
-              <Copy size={14} /> Copy Prompt Web
+            <a
+              href="https://gemini.google.com/"
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-amber btn-sm"
+              style={{ textDecoration: 'none', justifyContent: 'center' }}
+            >
+              <ExternalLink size={13} /> Mở gemini.google.com
+            </a>
+            <button className="btn btn-sm" onClick={handleCopyWebPrompt} title="Copy prompt dùng trên https://gemini.google.com/">
+              <Copy size={13} /> Copy Prompt
             </button>
           </div>
 
           <div className="field-group">
             <label className="field-label" htmlFor="gemini-connect-key-input">
-              <span>2. Dán Gemini API Key của bạn</span>
+              <span>Dán Gemini API Key của bạn</span>
               <span style={{ color: '#00d4c8' }}>Chỉ lưu trên máy bạn</span>
             </label>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -204,21 +221,44 @@ export const GeminiConnectModal: React.FC<GeminiConnectModalProps> = ({
             </div>
           )}
 
-          <div className="field-group">
-            <label className="field-label" htmlFor="gemini-model-select">
-              Mô hình suy nghĩ (Gemini Thinking)
-            </label>
-            <select
-              id="gemini-model-select"
-              className="select-box"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            >
-              <option value="gemini-2.5-flash">Gemini 2.5 Flash Thinking (Nhanh, suy nghĩ sâu — Khuyên dùng)</option>
-              <option value="gemini-2.5-pro">Gemini 2.5 Pro Thinking (Đạo diễn chuyên sâu nhất)</option>
-              <option value="gemini-2.0-flash">Gemini 2.0 Flash (Ổn định, tương thích cao)</option>
-              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Dự án mới nhất)</option>
-            </select>
+          <div className="two-col" style={{ gap: 8 }}>
+            <div className="field-group">
+              <label className="field-label" htmlFor="gemini-model-select">
+                Mô hình Gemini
+              </label>
+              <select
+                id="gemini-model-select"
+                className="select-box"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+              >
+                <option value="gemini-helium">Gemini Helium (Nhanh, Free $0 — Khuyên dùng)</option>
+                <option value="gemini-4-neon">Gemini 4 Neon (Suy nghĩ đạo diễn sâu nhất)</option>
+                <option value="gemini-4-carbon">Gemini 4 Carbon (Phân tích đa cảnh dài)</option>
+                <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
+                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
+                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Legacy)</option>
+              </select>
+            </div>
+            <div className="field-group">
+              <label className="field-label" htmlFor="gemini-thinking-level">
+                Mức suy nghĩ (Thinking)
+              </label>
+              <select
+                id="gemini-thinking-level"
+                className="select-box"
+                value={thinkingLevel}
+                onChange={(e) =>
+                  setThinkingLevel(e.target.value as 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH')
+                }
+              >
+                <option value="HIGH">HIGH — Cân bằng đạo diễn (Mặc định)</option>
+                <option value="XHIGH">XHIGH — Suy nghĩ sâu tối đa</option>
+                <option value="MEDIUM">MEDIUM — Nhanh hơn</option>
+                <option value="LOW">LOW — Tiết kiệm token</option>
+                {model === 'gemini-helium' && <option value="MINIMAL">MINIMAL — Tức thì</option>}
+              </select>
+            </div>
           </div>
 
           <label
@@ -242,16 +282,16 @@ export const GeminiConnectModal: React.FC<GeminiConnectModalProps> = ({
             />
             <div>
               <div style={{ fontWeight: 700, color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 5 }}>
-                <Video size={13} /> Tự động render Video MP4 bằng Google Veo (nếu tài khoản bật Billing)
+                <Video size={13} /> Tự động render Video MP4 bằng Gemini Omni 1.2 Flash / Veo
               </div>
               <div style={{ color: '#9ba4b5', fontSize: 10.5, marginTop: 2 }}>
-                Nếu tắt hoặc chưa bật Billing cho Veo, hệ thống tự động dùng ảnh thực tế <strong>Imagen 3</strong> + chuyển động 2.5D điện ảnh mượt mà!
+                Tạo video 3–15s có <strong>âm thanh & nhép miệng gốc</strong> (khi tài khoản bật Billing). Nếu tắt, hệ thống tự động dùng ảnh thực tế <strong>Imagen</strong> + chuyển động 2.5D điện ảnh mượt mà!
               </div>
             </div>
           </label>
 
           <div style={{ fontSize: 10.5, color: '#656f82', lineHeight: 1.45 }}>
-            Lưu ý bảo mật: Trình duyệt không được phép lấy trực tiếp cookie đăng nhập từ <code>gemini.google.com</code>. Vì vậy kết nối chính thức qua <strong>Google AI Studio Key</strong> là cách an toàn & hoạt động đồng nhất trên cả Web, Android (<code>.apk</code>) và iOS (<code>.ipa</code>).
+            Lưu ý bảo mật: Trình duyệt không được phép lấy trực tiếp cookie đăng nhập từ <code>gemini.google.com</code>. Bạn có thể dùng nút <strong>Mở gemini.google.com</strong> + <strong>Copy Prompt</strong> bên trên, hoặc dán khóa chính thức từ <strong>Google AI Studio</strong> để tự động hóa 100% trên cả Web, Android (<code>.apk</code>) và iOS (<code>.ipa</code>).
           </div>
         </div>
 

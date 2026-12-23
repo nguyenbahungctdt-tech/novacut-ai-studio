@@ -187,13 +187,87 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
     }
 
-    // === GOOGLE GEMINI VEO (Supports Image-to-Video + Veo 3.0 -> Veo 2.0 cascade) ===
+    // === GOOGLE GEMINI OMNI 1.2 FLASH (Official Interactions API) -> VEO 3.0/2.0 Fallback ===
     if (provider === 'gemini-veo') {
       if (!geminiApiKey) {
         sendJson(res, 400, { error: 'Thiếu Gemini API Key. Hãy bấm "Đăng nhập Gemini" để kết nối.' });
         return;
       }
       if (action === 'submit') {
+        // 1) Try official Gemini Omni 1.2 Flash via Interactions API (supports 3-15s video + native audio & lip sync!)
+        try {
+          const omniInput: unknown =
+            imageUrl && imageUrl.startsWith('data:image/')
+              ? [
+                  { type: 'text', text: prompt },
+                  (() => {
+                    const m = imageUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+                    return m ? { type: 'image', mime_type: m[1], data: m[2] } : { type: 'text', text: '' };
+                  })(),
+                ]
+              : prompt;
+
+          const omniResp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(
+              geminiApiKey
+            )}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                model: 'gemini-omni-1.2-flash',
+                input: omniInput,
+              }),
+            }
+          );
+          if (omniResp.ok) {
+            const oData = (await omniResp.json()) as {
+              id?: string;
+              status?: string;
+              steps?: { content?: { type?: string; data?: string; mime_type?: string; file_uri?: string }[] }[];
+              outputs?: { type?: string; data?: string; mime_type?: string; uri?: string }[];
+            };
+            const allParts = [
+              ...(oData.steps?.flatMap((s) => s.content || []) || []),
+              ...(oData.outputs || []),
+            ];
+            const vidPart = allParts.find((p) => p?.mime_type?.startsWith('video') || p?.type === 'video');
+            if (vidPart?.data) {
+              sendJson(res, 200, {
+                provider: 'gemini-omni',
+                modelId: 'gemini-omni-1.2-flash',
+                status: 'COMPLETED',
+                videoUrl: `data:${vidPart.mime_type || 'video/mp4'};base64,${vidPart.data}`,
+              });
+              return;
+            }
+            const uri =
+              (vidPart as { file_uri?: string; uri?: string } | undefined)?.file_uri ||
+              (vidPart as { file_uri?: string; uri?: string } | undefined)?.uri;
+            if (uri) {
+              sendJson(res, 200, {
+                provider: 'gemini-omni',
+                modelId: 'gemini-omni-1.2-flash',
+                status: 'COMPLETED',
+                videoUrl: uri.includes('key=') ? uri : `${uri}${uri.includes('?') ? '&' : '?'}key=${encodeURIComponent(geminiApiKey)}`,
+              });
+              return;
+            }
+            if (oData.id) {
+              sendJson(res, 200, {
+                provider: 'gemini-veo',
+                modelId: 'gemini-omni-1.2-flash',
+                requestId: `interactions/${oData.id}`,
+                status: 'IN_QUEUE',
+              });
+              return;
+            }
+          }
+        } catch {
+          // Fall through to Veo predictLongRunning
+        }
+
+        // 2) Fallback: Veo 3.0 -> Veo 2.0 predictLongRunning
         const instance: Record<string, unknown> = { prompt };
         if (imageUrl && imageUrl.startsWith('data:image/')) {
           const m = imageUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
@@ -202,7 +276,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           }
         }
         const veoModels = ['veo-3.0-generate-001', 'veo-2.0-generate-001'];
-        let lastErr = 'Gemini Veo không khả dụng trên khóa này.';
+        let lastErr = 'Gemini Omni 1.2 Flash / Veo không khả dụng trên khóa này.';
         for (const vm of veoModels) {
           const vResp = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${vm}:predictLongRunning?key=${encodeURIComponent(
@@ -232,6 +306,43 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
       if (action === 'status') {
         const opName = String(body.requestId || '');
+        if (opName.startsWith('interactions/')) {
+          const iResp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/${opName}?key=${encodeURIComponent(geminiApiKey)}`
+          );
+          const iData = (await iResp.json()) as {
+            status?: string;
+            error?: { message?: string };
+            steps?: { content?: { type?: string; data?: string; mime_type?: string; file_uri?: string; uri?: string }[] }[];
+            outputs?: { type?: string; data?: string; mime_type?: string; uri?: string; file_uri?: string }[];
+          };
+          if (iData.error || iData.status === 'failed') {
+            sendJson(res, 200, { status: 'FAILED', error: iData.error?.message || 'Omni video failed' });
+            return;
+          }
+          const allParts = [
+            ...(iData.steps?.flatMap((s) => s.content || []) || []),
+            ...(iData.outputs || []),
+          ];
+          const vidPart = allParts.find((p) => p?.mime_type?.startsWith('video') || p?.type === 'video');
+          if (vidPart?.data) {
+            sendJson(res, 200, {
+              status: 'COMPLETED',
+              videoUrl: `data:${vidPart.mime_type || 'video/mp4'};base64,${vidPart.data}`,
+            });
+            return;
+          }
+          const uri = vidPart?.file_uri || vidPart?.uri;
+          if (uri) {
+            sendJson(res, 200, {
+              status: 'COMPLETED',
+              videoUrl: uri.includes('key=') ? uri : `${uri}${uri.includes('?') ? '&' : '?'}key=${encodeURIComponent(geminiApiKey)}`,
+            });
+            return;
+          }
+          sendJson(res, 200, { status: iData.status === 'completed' ? 'FAILED' : 'IN_PROGRESS' });
+          return;
+        }
         const sResp = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/${opName}?key=${encodeURIComponent(geminiApiKey)}`
         );

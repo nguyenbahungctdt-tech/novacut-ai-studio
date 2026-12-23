@@ -225,7 +225,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         for (let i = 0; i < Math.min(scenesReady.length, 4); i++) {
           const sc = scenesReady[i];
           setProgress(22 + i * 10);
-          setStatusText(`Bước 2/4: Gemini Veo đang render Video MP4 cảnh ${i + 1}/${Math.min(scenesReady.length, 4)}...`);
+          setStatusText(`Bước 2/4: Gemini Omni 1.2 Flash / Veo đang render Video MP4 cảnh ${i + 1}/${Math.min(scenesReady.length, 4)}...`);
           try {
             const vRes = await requestRealCloudVideo({
               prompt: sc.directorPrompt || sc.visualBrief,
@@ -237,7 +237,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
             });
             scenesReady[i] = { ...sc, generatedVideoUrl: vRes.videoUrl };
           } catch {
-            // Gracefully fall back to Imagen 3 keyframe + 2.5D cinema rig if Veo billing is unavailable
+            // Gracefully fall back to Imagen keyframe + 2.5D cinema rig if Omni/Veo billing is unavailable
           }
         }
       }
@@ -459,10 +459,21 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
           >
             <Sparkles size={12} />
             {geminiConnected
-              ? `GEMINI ĐÃ KẾT NỐI (${apiSettings.preferredGeminiModel || '2.5 Flash'})`
+              ? `GEMINI ĐÃ KẾT NỐI (${apiSettings.preferredGeminiModel || 'gemini-helium'})`
               : 'CHƯA ĐĂNG NHẬP GEMINI'}
           </span>
           <div style={{ display: 'flex', gap: 4 }}>
+            <a
+              id="link-gemini-web-panel"
+              href="https://gemini.google.com/"
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-sm btn-ghost"
+              style={{ fontSize: 10, padding: '2px 6px', color: '#7dd3fc', textDecoration: 'none' }}
+              title="Mở Gemini Web (Helium / 4 Neon)"
+            >
+              gemini.google.com ↗
+            </a>
             {onOpenGeminiConnect && (
               <button
                 id="btn-open-gemini-modal"
@@ -488,7 +499,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         <div style={{ fontSize: 10.5, color: '#cbd5e1', lineHeight: 1.4 }}>
           {activeProvider.hasCloudMp4
             ? `Đang dùng: ${activeProvider.label}.`
-            : 'Kết nối Google Gemini để AI tự suy nghĩ kịch bản, tạo ảnh Imagen 3 / Video Veo và dựng trọn bộ lên Timeline!'}
+            : 'Kết nối Google Gemini (Helium / 4 Neon) để AI suy nghĩ kịch bản, tạo ảnh Imagen / Video Omni 1.2 Flash (có thoại) và dựng trọn bộ lên Timeline!'}
         </div>
         <button
           id="btn-gemini-one-click"
@@ -498,7 +509,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         >
           <Sparkles size={12} />
           {geminiConnected
-            ? '1 Chạm: Gemini Suy Nghĩ → Tạo Video Hoàn Chỉnh'
+            ? '1 Chạm: Gemini Helium/Neon → Video Hoàn Chỉnh'
             : 'Đăng nhập Gemini để tạo Video hoàn chỉnh'}
         </button>
       </div>

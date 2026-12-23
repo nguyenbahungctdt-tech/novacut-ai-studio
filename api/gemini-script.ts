@@ -73,7 +73,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const body = await readJsonBody(req);
     const action = String(body.action || 'script');
     const apiKey = String(body.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
-    const requestedModel = String(body.model || 'gemini-2.5-flash').trim();
+    const requestedModel = String(body.model || 'gemini-helium').trim();
+    const requestedThinkingLevel = String(body.thinkingLevel || 'HIGH').toUpperCase();
 
     if (!apiKey) {
       sendJson(res, 400, {
@@ -82,7 +83,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    // === ACTION: PING (Verify Gemini Connection Live & List Available Models) ===
+    // === ACTION: PING (Verify Gemini Connection Live & List Helium / Neon / Omni / Veo / Imagen) ===
     if (action === 'ping') {
       const mResp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
@@ -99,19 +100,25 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         return;
       }
       const names = (mData.models || []).map((m) => (m.name || '').replace(/^models\//, ''));
-      const available = names.filter((n) => /gemini|imagen|veo/i.test(n)).slice(0, 18);
-      const hasVeo = names.some((n) => /veo|omni/i.test(n));
-      const hasImagen = names.some((n) => /imagen/i.test(n));
+      const available = names.filter((n) => /gemini|imagen|veo|omni/i.test(n)).slice(0, 24);
+      const hasHelium = names.some((n) => /helium/i.test(n));
+      const hasNeon = names.some((n) => /neon/i.test(n));
+      const hasOmni = names.some((n) => /omni/i.test(n));
+      const hasVeo = names.some((n) => /veo/i.test(n)) || hasOmni;
+      const hasImagen = names.some((n) => /imagen|nano-banana/i.test(n));
       sendJson(res, 200, {
         ok: true,
         availableModels: available,
+        hasHelium,
+        hasNeon,
+        hasOmni,
         hasVeo,
         hasImagen,
       });
       return;
     }
 
-    // === ACTION: SCRIPT (Gemini Thinking -> Creative Breakdown + Character Sheet + Full Storyboard) ===
+    // === ACTION: SCRIPT (Gemini Helium / 4 Neon Thinking -> Creative Breakdown + Character Sheet + Full Storyboard) ===
     const idea = String(body.idea || '').trim();
     const genre = String(body.genre || 'travel-dialogue');
     const totalDuration = Math.max(15, Math.min(300, Number(body.totalDuration || 120)));
@@ -122,8 +129,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       ? body.castIds.map(String)
       : ['mc-nu-nam', 'mc-nam-nam', 'mc-nu-bac', 'chuyen-gia'];
 
-    const systemPrompt = `Bạn là Đạo diễn Điện ảnh AI & Biên kịch trưởng hàng đầu (phong cách ARRI Alexa, Google Veo 3.1, Kling 4.0).
-Hãy SUY NGHĨ SÂU trước khi viết kịch bản: phân tích thông điệp cốt lõi, mạch cảm xúc 3 hồi (Mở đầu gây tò mò → Cao trào trải nghiệm → Lắng đọng/CTA), thiết kế ngoại hình đồng nhất cho từng nhân vật (characterSheet bằng tiếng Anh ngắn gọn để Imagen 3 & Veo vẽ giống hệt nhau ở mọi cảnh), chọn cỡ cảnh (DRONE/EWS/WS/MS/CU/ECU/POV/OTS), góc máy (zoom-in/zoom-out/pan-right/orbit/handheld), ánh sáng (golden-hour/blue-hour/volumetric-fog/neon-rain/natural-day/studio-key), và bối cảnh (mountain-mist/sunrise-bay/forest-waterfall/cafe-food/studio-podcast/golden-city/neon-night/starlight-ridge/ocean-waves/forest-light).
+    const systemPrompt = `Bạn là Đạo diễn Điện ảnh AI & Biên kịch trưởng hàng đầu (phong cách ARRI Alexa, Gemini Omni 1.2 Flash, Kling 4.0).
+Hãy SUY NGHĨ SÂU trước khi viết kịch bản: phân tích thông điệp cốt lõi, mạch cảm xúc 3 hồi (Mở đầu gây tò mò → Cao trào trải nghiệm → Lắng đọng/CTA), thiết kế ngoại hình đồng nhất cho từng nhân vật (characterSheet bằng tiếng Anh ngắn gọn để Imagen / Gemini Omni 1.2 Flash vẽ giống hệt nhau ở mọi cảnh), chọn cỡ cảnh (DRONE/EWS/WS/MS/CU/ECU/POV/OTS), góc máy (zoom-in/zoom-out/pan-right/orbit/handheld), ánh sáng (golden-hour/blue-hour/volumetric-fog/neon-rain/natural-day/studio-key), và bối cảnh (mountain-mist/sunrise-bay/forest-waterfall/cafe-food/studio-podcast/golden-city/neon-night/starlight-ridge/ocean-waves/forest-light).
 
 Ý tưởng của người dùng: "${idea}"
 Thể loại: ${genre}
@@ -151,7 +158,7 @@ BẮT BUỘC trả về JSON thuần đúng cấu trúc sau (không kèm markdow
       "lighting": "golden-hour | blue-hour | volumetric-fog | neon-rain | natural-day | studio-key",
       "camera": "zoom-in | zoom-out | pan-right | orbit | handheld",
       "environment": "mountain-mist | sunrise-bay | forest-waterfall | cafe-food | studio-podcast | golden-city | neon-night | starlight-ridge | ocean-waves | forest-light",
-      "visualPromptEn": "Complete photorealistic English prompt for Veo/Imagen 3 combining shot size, consistent characterSheet, specific physical movement, setting, camera rig, lighting, ARRI 24fps film realism"
+      "visualPromptEn": "Complete photorealistic English prompt for Gemini Omni 1.2 Flash / Veo combining shot size, consistent characterSheet, specific physical movement, setting, camera rig, lighting, native audio ambiance cue, ARRI 24fps film realism"
     }
   ]
 }`;
@@ -159,29 +166,50 @@ BẮT BUỘC trả về JSON thuần đúng cấu trúc sau (không kèm markdow
     const modelCandidates = Array.from(
       new Set([
         requestedModel,
-        'gemini-2.5-flash',
-        'gemini-2.5-pro',
-        'gemini-2.0-flash',
+        'gemini-helium',
+        'gemini-4-neon',
+        'gemini-4-carbon',
+        'gemini-4-hydrogen',
         'gemini-3.5-flash-lite',
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
       ])
     );
 
     let lastError = 'Không gọi được mô hình Gemini.';
     for (const model of modelCandidates) {
-      const supportsThinking = /gemini-2\.5|gemini-3/i.test(model);
+      const isGemini4OrHelium = /gemini-helium|gemini-4/i.test(model);
+      const isLegacyThinking = /gemini-2\.5|gemini-3/i.test(model);
+      const safeLevel =
+        model === 'gemini-helium'
+          ? ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'].includes(requestedThinkingLevel)
+            ? requestedThinkingLevel
+            : 'HIGH'
+          : ['LOW', 'MEDIUM', 'HIGH', 'XHIGH'].includes(requestedThinkingLevel)
+          ? requestedThinkingLevel
+          : 'HIGH';
+
       const requestBody: Record<string, unknown> = {
         contents: [{ role: 'user', parts: [{ text: systemPrompt }] }],
         generationConfig: {
-          temperature: 0.8,
           responseMimeType: 'application/json',
-          ...(supportsThinking
+          ...(isGemini4OrHelium
             ? {
+                thinkingConfig: {
+                  thinkingLevel:
+                    /carbon/i.test(model) && safeLevel === 'XHIGH' ? 'HIGH' : safeLevel,
+                  includeThoughts: true,
+                },
+              }
+            : isLegacyThinking
+            ? {
+                temperature: 0.8,
                 thinkingConfig: {
                   includeThoughts: true,
                   ...(model.includes('2.5') ? { thinkingBudget: 2048 } : {}),
                 },
               }
-            : {}),
+            : { temperature: 0.8 }),
         },
       };
 
@@ -199,7 +227,7 @@ BẮT BUỘC trả về JSON thuần đúng cấu trúc sau (không kèm markdow
       if (!gResp.ok) {
         lastError = gJson?.error?.message || `HTTP ${gResp.status} (${model})`;
         // Retry without thinkingConfig if model rejected thinkingConfig specifically
-        if (supportsThinking && /thinking|budget/i.test(lastError)) {
+        if ((isGemini4OrHelium || isLegacyThinking) && /thinking|budget|level/i.test(lastError)) {
           delete (requestBody.generationConfig as Record<string, unknown>).thinkingConfig;
           const retryResp = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
