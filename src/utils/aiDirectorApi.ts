@@ -233,3 +233,88 @@ export async function requestRealCloudVideo(opts: {
   }
   throw new Error('Hết thời gian chờ render video AI — vui lòng thử lại.');
 }
+
+export interface GeminiDirectorNotes {
+  modelUsed: string;
+  thoughtSummary: string;
+  reasoning: string;
+  coreTheme: string;
+  emotionalArc: string;
+  characterSheet: string;
+  musicMood: string;
+  colorGrade: string;
+}
+
+export interface GeminiScriptResult {
+  notes: GeminiDirectorNotes;
+  scenes: {
+    title?: string;
+    speakerVoiceId?: string;
+    dialogue?: string;
+    actionDesc?: string;
+    shotType?: ShotType;
+    lensSpec?: string;
+    lighting?: LightingMood;
+    camera?: CameraMotion;
+    environment?: SceneEnvironment;
+    visualPromptEn?: string;
+  }[];
+}
+
+/**
+ * Calls server-side /api/gemini-script using Gemini 2.5 Thinking to reason through story,
+ * lock a consistent characterSheet, and generate a complete multi-shot storyboard!
+ */
+export async function requestGeminiThinkingScript(opts: {
+  idea: string;
+  genre: string;
+  totalDuration: number;
+  sceneCount: number;
+  style: AiVideoStyle;
+  characterLock?: string;
+  castIds: string[];
+  apiSettings: ApiSettings;
+}): Promise<GeminiScriptResult | null> {
+  if (!opts.apiSettings.geminiApiKey?.trim()) return null;
+  try {
+    const resp = await fetch('/api/gemini-script', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'script',
+        geminiApiKey: opts.apiSettings.geminiApiKey.trim(),
+        model: opts.apiSettings.preferredGeminiModel || 'gemini-2.5-flash',
+        idea: opts.idea,
+        genre: opts.genre,
+        totalDuration: opts.totalDuration,
+        sceneCount: opts.sceneCount,
+        style: opts.style,
+        characterLock: opts.characterLock || '',
+        castIds: opts.castIds,
+      }),
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      modelUsed?: string;
+      thoughtSummary?: string;
+      directorNotes?: Partial<GeminiDirectorNotes>;
+      scenes?: GeminiScriptResult['scenes'];
+    };
+    if (!Array.isArray(data.scenes) || data.scenes.length < 2) return null;
+    return {
+      notes: {
+        modelUsed: data.modelUsed || opts.apiSettings.preferredGeminiModel || 'gemini-2.5-flash',
+        thoughtSummary: data.thoughtSummary || data.directorNotes?.reasoning || '',
+        reasoning: data.directorNotes?.reasoning || '',
+        coreTheme: data.directorNotes?.coreTheme || '',
+        emotionalArc: data.directorNotes?.emotionalArc || '',
+        characterSheet: data.directorNotes?.characterSheet || '',
+        musicMood: data.directorNotes?.musicMood || '',
+        colorGrade: data.directorNotes?.colorGrade || '',
+      },
+      scenes: data.scenes,
+    };
+  } catch {
+    return null;
+  }
+}

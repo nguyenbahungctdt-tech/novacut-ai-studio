@@ -26,7 +26,7 @@ import type {
   ShotType,
 } from '../../types/editor';
 import {
-  generateAiScriptDraft,
+  generateGeminiStoryboardWithThoughts,
   generateLongFormAiVideo,
   type EditableScriptScene,
   type LongFormAiVideoResult,
@@ -38,6 +38,7 @@ import {
   getEnvironmentStockQuery,
   requestRealCloudVideo,
   requestSceneKeyframe,
+  type GeminiDirectorNotes,
 } from '../../utils/aiDirectorApi';
 import { getVoiceById, VOICE_CAST } from '../../utils/voiceCast';
 import { speakBrowserPreview } from '../../utils/ttsEngine';
@@ -49,6 +50,7 @@ interface AiVideoPanelProps {
   apiSettings: ApiSettings;
   onUploadFiles: (files: FileList) => void;
   onOpenSettings?: () => void;
+  onOpenGeminiConnect?: () => void;
   onLongFormGenerated: (
     result: LongFormAiVideoResult,
     options: { replaceTimeline: boolean; includeBgm: boolean }
@@ -110,6 +112,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
   apiSettings,
   onUploadFiles,
   onOpenSettings,
+  onOpenGeminiConnect,
   onLongFormGenerated,
   onNotify,
 }) => {
@@ -129,6 +132,8 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
       .map((a) => a.id)
   );
   const [scriptScenes, setScriptScenes] = useState<EditableScriptScene[]>([]);
+  const [geminiNotes, setGeminiNotes] = useState<GeminiDirectorNotes | null>(null);
+  const [usedRealGemini, setUsedRealGemini] = useState(false);
   const [writingScript, setWritingScript] = useState(false);
   const [busySceneId, setBusySceneId] = useState<string | null>(null);
 
@@ -144,6 +149,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
 
   const visualAssets = assets.filter((a) => a.type === 'image' || a.type === 'video');
   const activeProvider = detectActiveVideoProvider(apiSettings);
+  const geminiConnected = Boolean(apiSettings.geminiApiKey?.trim());
 
   const toggleSelectAsset = (id: string) => {
     setSelectedMediaIds((prev) =>
@@ -153,41 +159,121 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
 
   const handleWriteAiScript = async () => {
     if (!idea.trim()) {
-      onNotify('Hãy nhập ý tưởng trước để AI Đạo diễn viết Storyboard!');
-      return;
+      onNotify('Hãy nhập ý tưởng trước để Gemini suy nghĩ & viết Storyboard!');
+      return null;
     }
     setWritingScript(true);
+    setStatusText(
+      geminiConnected
+        ? 'Gemini đang suy nghĩ mạch truyện & thiết kế nhân vật...'
+        : 'Đang dựng bản nháp Storyboard đạo diễn...'
+    );
     try {
       const chosenAssets = visualAssets.filter((a) => selectedMediaIds.includes(a.id));
-      const draft = await generateAiScriptDraft({
+      const res = await generateGeminiStoryboardWithThoughts({
         idea: idea.trim(),
         genre,
+        style,
         totalDuration: duration,
+        characterLock: characterLock.trim() || undefined,
         attachedMedia: chosenAssets,
         apiSettings,
       });
-      setScriptScenes(
-        draft.map((s) => ({
-          ...s,
-          renderMode,
-          directorPrompt: buildDirectorPrompt({
-            shotType: s.shotType || 'WS',
-            lensSpec: s.lensSpec || '35mm f/1.4 Cinema',
-            subjectAction: s.actionDesc || s.visualBrief,
-            environment: s.environment,
-            visualBrief: s.visualBrief,
-            camera: s.camera,
-            lighting: s.lighting || 'golden-hour',
-            style,
-            characterLock: characterLock.trim() || undefined,
-          }),
-        }))
-      );
+      setGeminiNotes(res.directorNotes);
+      setUsedRealGemini(res.usedRealGemini);
+      if (res.directorNotes.characterSheet) {
+        setCharacterLock(res.directorNotes.characterSheet);
+      }
+      setScriptScenes(res.scenes.map((s) => ({ ...s, renderMode })));
       onNotify(
-        `Đã dựng Storyboard ${draft.length} cảnh quay chuẩn Kling/Veo — có thể tạo ảnh thật hoặc render MP4 từng cảnh!`
+        res.usedRealGemini
+          ? `Gemini (${res.directorNotes.modelUsed}) đã suy nghĩ xong & dựng Storyboard ${res.scenes.length} cảnh!`
+          : `Đã tạo bản nháp ${res.scenes.length} cảnh. Đăng nhập Gemini để AI suy nghĩ sâu & tạo đúng ý bạn!`
       );
+      return res;
     } finally {
       setWritingScript(false);
+      setStatusText('');
+    }
+  };
+
+  /**
+   * 1-CLICK GEMINI FILMMAKER PIPELINE:
+   * Connect check -> Gemini Thinking Script -> Character Sheet -> Real Keyframes (or Veo MP4) -> Vietnamese Dubbing -> Karaoke Subtitles -> Timeline!
+   */
+  const handleGeminiOneClickFilm = async () => {
+    if (!geminiConnected) {
+      onOpenGeminiConnect?.();
+      onNotify('Hãy đăng nhập Google Gemini để kích hoạt quy trình tạo phim AI 1 chạm!');
+      return;
+    }
+    if (!idea.trim()) {
+      onNotify('Hãy nhập ý tưởng phim trước!');
+      return;
+    }
+    setGenerating(true);
+    setProgress(8);
+    setStatusText('Bước 1/4: Gemini đang suy nghĩ mạch truyện & khóa ngoại hình nhân vật...');
+    try {
+      const draftRes = await handleWriteAiScript();
+      const baseScenes = draftRes?.scenes || scriptScenes;
+      if (baseScenes.length === 0) return;
+
+      // Optional auto-Veo video rendering if enabled in Gemini Connect settings
+      const scenesReady = [...baseScenes];
+      if (apiSettings.geminiAutoVeo) {
+        for (let i = 0; i < Math.min(scenesReady.length, 4); i++) {
+          const sc = scenesReady[i];
+          setProgress(22 + i * 10);
+          setStatusText(`Bước 2/4: Gemini Veo đang render Video MP4 cảnh ${i + 1}/${Math.min(scenesReady.length, 4)}...`);
+          try {
+            const vRes = await requestRealCloudVideo({
+              prompt: sc.directorPrompt || sc.visualBrief,
+              imageUrl: sc.generatedImageUrl,
+              aspectRatio,
+              duration: 6,
+              apiSettings,
+              onStatus: (m) => setStatusText(m),
+            });
+            scenesReady[i] = { ...sc, generatedVideoUrl: vRes.videoUrl };
+          } catch {
+            // Gracefully fall back to Imagen 3 keyframe + 2.5D cinema rig if Veo billing is unavailable
+          }
+        }
+      }
+
+      const chosenAssets = visualAssets.filter((a) => selectedMediaIds.includes(a.id));
+      const result = await generateLongFormAiVideo({
+        prompt: idea.trim(),
+        style,
+        renderMode,
+        characterLock: draftRes?.directorNotes.characterSheet || characterLock.trim() || undefined,
+        autoFetchKeyframes: true,
+        cameraMode,
+        totalDuration: duration,
+        aspectRatio,
+        selectedMediaAssets: chosenAssets,
+        customScenes: scenesReady,
+        includeSubtitles,
+        includeNarration,
+        includeBgm,
+        apiSettings,
+        onProgress: (p, txt) => {
+          setProgress(Math.max(40, p));
+          setStatusText(txt);
+        },
+      });
+      setScriptScenes(result.scenes);
+      onLongFormGenerated(result, { replaceTimeline, includeBgm });
+      onNotify(
+        `Hoàn tất! Gemini đã tự suy nghĩ, dựng hình, lồng tiếng Việt & phụ đề (${result.scenes.length} cảnh • ${formatMinutesLabel(
+          Math.round(result.totalDuration)
+        )})!`
+      );
+    } finally {
+      setGenerating(false);
+      setProgress(0);
+      setStatusText('');
     }
   };
 
@@ -347,36 +433,74 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
 
   return (
     <>
-      {/* Engine Status Banner (Transparent & Pro like Runway/Kling) */}
+      {/* Google Gemini Sign-In & 1-Click Filmmaker Card */}
       <div
         className="panel-card"
         style={{
-          gap: 6,
-          background: activeProvider.hasCloudMp4
-            ? 'rgba(0, 212, 200, 0.08)'
-            : 'rgba(245, 158, 11, 0.08)',
-          borderColor: activeProvider.hasCloudMp4
-            ? 'rgba(0, 212, 200, 0.35)'
-            : 'rgba(245, 158, 11, 0.35)',
+          gap: 7,
+          background: geminiConnected
+            ? 'linear-gradient(135deg, rgba(56,189,248,0.12), rgba(0,212,200,0.08))'
+            : 'linear-gradient(135deg, rgba(245,158,11,0.12), rgba(56,189,248,0.06))',
+          borderColor: geminiConnected
+            ? 'rgba(56,189,248,0.42)'
+            : 'rgba(245,158,11,0.4)',
         }}
       >
         <div className="panel-card-title" style={{ marginBottom: 0 }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: activeProvider.hasCloudMp4 ? '#00d4c8' : '#fbbf24' }}>
-            {activeProvider.hasCloudMp4 ? 'VIDEO AI CLOUD MP4' : 'ĐẠO DIỄN 2.5D MIỄN PHÍ'}
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 800,
+              color: geminiConnected ? '#38bdf8' : '#fbbf24',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
+          >
+            <Sparkles size={12} />
+            {geminiConnected
+              ? `GEMINI ĐÃ KẾT NỐI (${apiSettings.preferredGeminiModel || '2.5 Flash'})`
+              : 'CHƯA ĐĂNG NHẬP GEMINI'}
           </span>
-          {onOpenSettings && (
-            <button
-              className="btn btn-sm btn-ghost"
-              style={{ fontSize: 10, padding: '2px 6px', color: '#00d4c8' }}
-              onClick={onOpenSettings}
-            >
-              <Settings size={11} /> Gắn Kling/Veo/Runway
-            </button>
-          )}
+          <div style={{ display: 'flex', gap: 4 }}>
+            {onOpenGeminiConnect && (
+              <button
+                id="btn-open-gemini-modal"
+                className="btn btn-sm btn-ghost"
+                style={{ fontSize: 10, padding: '2px 6px', color: '#38bdf8' }}
+                onClick={onOpenGeminiConnect}
+              >
+                {geminiConnected ? 'Đổi' : 'Đăng nhập'}
+              </button>
+            )}
+            {onOpenSettings && (
+              <button
+                className="btn btn-sm btn-ghost"
+                style={{ fontSize: 10, padding: '2px 5px', color: '#9ba4b5' }}
+                onClick={onOpenSettings}
+                title="Cấu hình thêm Kling / Runway / ElevenLabs"
+              >
+                <Settings size={11} />
+              </button>
+            )}
+          </div>
         </div>
         <div style={{ fontSize: 10.5, color: '#cbd5e1', lineHeight: 1.4 }}>
-          {activeProvider.label}. Gắn <strong>Fal.ai / Runway Gen-4 / Gemini Veo Key</strong> để render video người cử động MP4 thật 100%!
+          {activeProvider.hasCloudMp4
+            ? `Đang dùng: ${activeProvider.label}.`
+            : 'Kết nối Google Gemini để AI tự suy nghĩ kịch bản, tạo ảnh Imagen 3 / Video Veo và dựng trọn bộ lên Timeline!'}
         </div>
+        <button
+          id="btn-gemini-one-click"
+          className={`btn btn-sm btn-full ${geminiConnected ? 'btn-primary' : 'btn-amber'}`}
+          disabled={generating || writingScript}
+          onClick={() => void handleGeminiOneClickFilm()}
+        >
+          <Sparkles size={12} />
+          {geminiConnected
+            ? '1 Chạm: Gemini Suy Nghĩ → Tạo Video Hoàn Chỉnh'
+            : 'Đăng nhập Gemini để tạo Video hoàn chỉnh'}
+        </button>
       </div>
 
       {/* Mode Switcher: Photoreal Cinema vs 2D Animation */}
@@ -467,11 +591,14 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         >
           {writingScript ? (
             <>
-              <Loader2 size={14} /> Đang đạo diễn Storyboard...
+              <Loader2 size={14} /> Gemini đang suy nghĩ Storyboard...
             </>
           ) : (
             <>
-              <FileText size={14} /> AI Viết Storyboard Điện Ảnh (Đa góc máy)
+              <FileText size={14} />{' '}
+              {geminiConnected
+                ? 'Gemini Suy Nghĩ & Viết Storyboard (Đa góc máy)'
+                : 'Viết Storyboard Gợi Ý (Kết nối Gemini để sâu hơn)'}
             </>
           )}
         </button>
@@ -561,6 +688,33 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
           })}
         </div>
       </div>
+
+      {/* Gemini Thinking / Director Reasoning Breakdown */}
+      {geminiNotes && (
+        <div
+          id="gemini-thinking-box"
+          className="panel-card"
+          style={{
+            gap: 6,
+            background: 'rgba(56, 189, 248, 0.06)',
+            borderColor: 'rgba(56, 189, 248, 0.3)',
+          }}
+        >
+          <div className="panel-card-title" style={{ marginBottom: 0 }}>
+            <span style={{ color: '#38bdf8', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Sparkles size={12} /> Suy nghĩ Đạo diễn ({usedRealGemini ? geminiNotes.modelUsed : 'Bản nháp'})
+            </span>
+          </div>
+          <div style={{ fontSize: 10.5, color: '#e2e8f0', lineHeight: 1.48, maxHeight: 110, overflowY: 'auto' }}>
+            {geminiNotes.thoughtSummary}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 3, fontSize: 10, color: '#94a3b8' }}>
+            <div><strong style={{ color: '#00d4c8' }}>Chủ đề:</strong> {geminiNotes.coreTheme}</div>
+            <div><strong style={{ color: '#fbbf24' }}>Mạch cảm xúc:</strong> {geminiNotes.emotionalArc}</div>
+            <div><strong style={{ color: '#a7f3d0' }}>Nhạc & Màu:</strong> {geminiNotes.musicMood} • {geminiNotes.colorGrade}</div>
+          </div>
+        </div>
+      )}
 
       {/* 3. Pro Director Storyboard Cards */}
       {scriptScenes.length > 0 && (

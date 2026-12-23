@@ -187,35 +187,47 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
     }
 
-    // === GOOGLE GEMINI VEO ===
+    // === GOOGLE GEMINI VEO (Supports Image-to-Video + Veo 3.0 -> Veo 2.0 cascade) ===
     if (provider === 'gemini-veo') {
       if (!geminiApiKey) {
-        sendJson(res, 400, { error: 'Thiếu Gemini API Key. Hãy thêm trong Cài đặt AI.' });
+        sendJson(res, 400, { error: 'Thiếu Gemini API Key. Hãy bấm "Đăng nhập Gemini" để kết nối.' });
         return;
       }
       if (action === 'submit') {
-        const vResp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/veo-2.0-generate-001:predictLongRunning?key=${encodeURIComponent(
-            geminiApiKey
-          )}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              instances: [{ prompt }],
-              parameters: {
-                aspectRatio: aspectRatio === '4:5' ? '3:4' : aspectRatio,
-                durationSeconds: Math.min(8, Math.max(5, duration)),
-              },
-            }),
+        const instance: Record<string, unknown> = { prompt };
+        if (imageUrl && imageUrl.startsWith('data:image/')) {
+          const m = imageUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+          if (m) {
+            instance.image = { mimeType: m[1], bytesBase64Encoded: m[2] };
           }
-        );
-        const data = (await vResp.json()) as { name?: string; error?: { message?: string } };
-        if (!vResp.ok || !data.name) {
-          sendJson(res, vResp.status || 502, { error: data?.error?.message || JSON.stringify(data) });
-          return;
         }
-        sendJson(res, 200, { provider: 'gemini-veo', requestId: data.name, status: 'IN_QUEUE' });
+        const veoModels = ['veo-3.0-generate-001', 'veo-2.0-generate-001'];
+        let lastErr = 'Gemini Veo không khả dụng trên khóa này.';
+        for (const vm of veoModels) {
+          const vResp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${vm}:predictLongRunning?key=${encodeURIComponent(
+              geminiApiKey
+            )}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                instances: [instance],
+                parameters: {
+                  aspectRatio: aspectRatio === '4:5' ? '3:4' : aspectRatio,
+                  durationSeconds: Math.min(8, Math.max(5, duration)),
+                },
+              }),
+            }
+          );
+          const data = (await vResp.json()) as { name?: string; error?: { message?: string } };
+          if (vResp.ok && data.name) {
+            sendJson(res, 200, { provider: 'gemini-veo', modelId: vm, requestId: data.name, status: 'IN_QUEUE' });
+            return;
+          }
+          lastErr = data?.error?.message || `HTTP ${vResp.status} (${vm})`;
+        }
+        sendJson(res, 502, { error: lastErr });
         return;
       }
       if (action === 'status') {

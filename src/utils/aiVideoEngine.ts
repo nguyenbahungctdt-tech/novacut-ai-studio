@@ -19,7 +19,9 @@ import { getVoiceById } from './voiceCast';
 import {
   buildDirectorPrompt,
   getEnvironmentStockQuery,
+  requestGeminiThinkingScript,
   requestSceneKeyframe,
+  type GeminiDirectorNotes,
 } from './aiDirectorApi';
 
 export type ScriptGenre =
@@ -1262,6 +1264,136 @@ Chỉ trả về JSON thuần, không markdown.`;
   }
 
   return scenes;
+}
+
+export interface StoryboardDraftWithThoughts {
+  scenes: EditableScriptScene[];
+  directorNotes: GeminiDirectorNotes;
+  usedRealGemini: boolean;
+}
+
+/**
+ * Generates a complete Storyboard guided by Gemini 2.5 Thinking reasoning.
+ * When connected via Gemini API Key, uses server-side /api/gemini-script (thinkingConfig: includeThoughts)
+ * to produce genuine creative reasoning, locked characterSheet, 3-act emotional arc, and Veo/Imagen prompts.
+ */
+export async function generateGeminiStoryboardWithThoughts(opts: {
+  idea: string;
+  genre: ScriptGenre;
+  style: AiVideoStyle;
+  totalDuration: number;
+  characterLock?: string;
+  attachedMedia: MediaAsset[];
+  apiSettings: ApiSettings;
+}): Promise<StoryboardDraftWithThoughts> {
+  const safeDuration = Math.max(15, Math.min(300, Math.round(opts.totalDuration)));
+  const sceneCount = computeSceneCount(safeDuration);
+  const perSceneDur = Math.round((safeDuration / sceneCount) * 10) / 10;
+
+  const genreCasts: Record<ScriptGenre, string[]> = {
+    'travel-dialogue': ['mc-nu-nam', 'mc-nam-nam', 'mc-nu-bac', 'chuyen-gia'],
+    'cinema-story': ['mc-nam-bac', 'mc-nu-bac', 'ke-chuyen', 'tiktok-trend'],
+    documentary: ['mc-nam-bac', 'chuyen-gia', 'mc-nu-bac'],
+    'viral-promo': ['tiktok-trend', 'mc-nam-nam', 'mc-nu-nam'],
+    'podcast-duo': ['mc-nu-bac', 'mc-nam-bac', 'chuyen-gia'],
+  };
+  const cast = genreCasts[opts.genre];
+
+  // 1) Try REAL Gemini 2.5 Thinking via /api/gemini-script!
+  const geminiRes = await requestGeminiThinkingScript({
+    idea: opts.idea,
+    genre: opts.genre,
+    totalDuration: safeDuration,
+    sceneCount,
+    style: opts.style,
+    characterLock: opts.characterLock,
+    castIds: cast,
+    apiSettings: opts.apiSettings,
+  });
+
+  if (geminiRes && geminiRes.scenes.length >= 2) {
+    const userUploaded = opts.attachedMedia.filter((a) => a.sourceTag === 'upload');
+    const scenes: EditableScriptScene[] = geminiRes.scenes.map((sc, i) => {
+      const env =
+        sc.environment ||
+        inferEnvironmentFromText(`${sc.title || ''} ${sc.dialogue || ''} ${sc.actionDesc || ''}`, i);
+      const voiceId =
+        sc.speakerVoiceId && cast.includes(sc.speakerVoiceId)
+          ? sc.speakerVoiceId
+          : cast[i % cast.length];
+      const shotType: ShotType = sc.shotType || (i === 0 ? 'DRONE' : i % 2 === 0 ? 'WS' : 'MS');
+      const lensSpec = sc.lensSpec || '35mm f/1.4 Cinema';
+      const lighting: LightingMood = sc.lighting || 'golden-hour';
+      const camera: CameraMotion = sc.camera || AUTO_CAMERAS[i % AUTO_CAMERAS.length];
+      const actionDesc = sc.actionDesc || sc.dialogue || 'Chủ thể di chuyển tự nhiên trong khung hình';
+      const directorPrompt =
+        sc.visualPromptEn?.trim() ||
+        buildDirectorPrompt({
+          shotType,
+          lensSpec,
+          subjectAction: actionDesc,
+          environment: env,
+          visualBrief: actionDesc,
+          camera,
+          lighting,
+          style: opts.style,
+          characterLock: geminiRes.notes.characterSheet || opts.characterLock,
+        });
+
+      return {
+        id: uid('sc'),
+        index: i,
+        title: `Cảnh ${i + 1}: ${(sc.title || `Phân cảnh ${i + 1}`).replace(/^Cảnh\s+\d+:\s*/i, '')}`,
+        speakerVoiceId: voiceId,
+        dialogue: sc.dialogue || '',
+        visualBrief: actionDesc,
+        actionDesc,
+        directorPrompt,
+        shotType,
+        lensSpec,
+        lighting,
+        renderMode: 'photoreal-cinema',
+        duration: perSceneDur,
+        environment: env,
+        camera,
+        transition: i === 0 ? 'none' : AUTO_TRANSITIONS[i % AUTO_TRANSITIONS.length],
+        showCharacter: false,
+        attachedAssetId: userUploaded.length > 0 ? userUploaded[i % userUploaded.length]?.id : undefined,
+      };
+    });
+
+    return {
+      scenes,
+      directorNotes: geminiRes.notes,
+      usedRealGemini: true,
+    };
+  }
+
+  // 2) Graceful local director plan when Gemini key is not connected yet
+  const fallbackScenes = await generateAiScriptDraft({
+    idea: opts.idea,
+    genre: opts.genre,
+    totalDuration: safeDuration,
+    attachedMedia: opts.attachedMedia,
+    apiSettings: opts.apiSettings,
+  });
+  const shortTopic = opts.idea.trim().split(/[:–—,\n]/)[0].trim().slice(0, 60) || 'Hành trình Dakken';
+  return {
+    scenes: fallbackScenes,
+    directorNotes: {
+      modelUsed: 'Dakken Director (Chưa đăng nhập Gemini)',
+      thoughtSummary: `Đề xuất cấu trúc 3 hồi cho "${shortTopic}": Mở đầu bằng cảnh Drone săn mây gây ấn tượng → giữa phim đan xen góc cận trải nghiệm & đối thoại đa nhân vật → kết thúc lắng đọng dưới hoàng hôn. Đăng nhập Google Gemini để AI suy nghĩ sâu & cá nhân hóa toàn bộ kịch bản + tạo ảnh Imagen 3 / Video Veo thật!`,
+      reasoning: 'Bản nháp đạo diễn mẫu cục bộ — kết nối Gemini để AI tự viết sâu theo đúng ý tưởng của bạn.',
+      coreTheme: `Trải nghiệm chân thực & cảm xúc về ${shortTopic}`,
+      emotionalArc: 'Tò mò (Mở đầu) → Choáng ngợp (Cao trào) → Bình yên (Kết)',
+      characterSheet:
+        opts.characterLock?.trim() ||
+        'Young Vietnamese traveler in beige linen jacket, natural hair moving in wind, photorealistic cinema look',
+      musicMood: 'Sáo Trúc / Acoustic Du Lịch kết hợp Cinematic Pad',
+      colorGrade: 'ARRI Teal & Warm Gold',
+    },
+    usedRealGemini: false,
+  };
 }
 
 const FALLBACK_SAMPLE_URLS = [

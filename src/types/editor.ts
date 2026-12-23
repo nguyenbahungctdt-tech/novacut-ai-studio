@@ -237,6 +237,8 @@ export interface ApiSettings {
   falApiKey?: string;
   preferredVideoProvider?: VideoAiProvider;
   preferredVideoModel?: string;
+  preferredGeminiModel?: string;
+  geminiAutoVeo?: boolean;
 }
 
 export interface ProjectSnapshot {

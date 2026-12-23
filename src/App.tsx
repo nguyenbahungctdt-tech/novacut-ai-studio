@@ -39,6 +39,7 @@ import { FilterPanel } from './components/panels/FilterPanel';
 import { AudioPanel } from './components/panels/AudioPanel';
 import { ExportModal } from './components/modals/ExportModal';
 import { SettingsModal } from './components/modals/SettingsModal';
+import { GeminiConnectModal } from './components/modals/GeminiConnectModal';
 
 const STORAGE_API_KEY = 'dakken_ai_api_settings_v1';
 
@@ -86,6 +87,7 @@ export function App() {
   // Modals & notifications
   const [apiSettings, setApiSettings] = useState<ApiSettings>(loadApiSettings);
   const [showSettings, setShowSettings] = useState(false);
+  const [showGeminiConnect, setShowGeminiConnect] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [mobileSheet, setMobileSheet] = useState<'none' | 'tool' | 'inspector'>('none');
   const [toast, setToast] = useState<string | null>(null);
@@ -1270,6 +1272,8 @@ export function App() {
         lang={lang}
         onToggleLang={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
         onOpenSettings={() => setShowSettings(true)}
+        onOpenGeminiConnect={() => setShowGeminiConnect(true)}
+        geminiConnected={Boolean(apiSettings.geminiApiKey?.trim())}
         onOpenExport={() => {
           setIsPlaying(false);
           setShowExport(true);
@@ -1340,6 +1344,7 @@ export function App() {
                 apiSettings={apiSettings}
                 onUploadFiles={handleUploadFiles}
                 onOpenSettings={() => setShowSettings(true)}
+                onOpenGeminiConnect={() => setShowGeminiConnect(true)}
                 onLongFormGenerated={(res, opts) => {
                   void handleLongFormGenerated(res, opts);
                   setMobileSheet('none');
@@ -1502,6 +1507,22 @@ export function App() {
       </nav>
 
       {/* Modals */}
+      {showGeminiConnect && (
+        <GeminiConnectModal
+          settings={apiSettings}
+          onSave={(next) => {
+            setApiSettings(next);
+            try {
+              localStorage.setItem(STORAGE_API_KEY, JSON.stringify(next));
+            } catch {
+              // ignore storage quota
+            }
+          }}
+          onClose={() => setShowGeminiConnect(false)}
+          onNotify={showToast}
+        />
+      )}
+
       {showSettings && (
         <SettingsModal
           settings={apiSettings}

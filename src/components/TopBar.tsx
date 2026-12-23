@@ -8,6 +8,7 @@ import {
   Save,
   FolderOpen,
   Globe,
+  Sparkles,
 } from 'lucide-react';
 import { type AspectRatio, ASPECT_DIMENSIONS, type LanguageCode } from '../types/editor';
 import type { TranslationDict } from '../i18n/translations';
@@ -24,6 +25,8 @@ interface TopBarProps {
   lang: LanguageCode;
   onToggleLang: () => void;
   onOpenSettings: () => void;
+  onOpenGeminiConnect: () => void;
+  geminiConnected: boolean;
   onOpenExport: () => void;
   onSaveJson: () => void;
   onLoadJson: (file: File) => void;
@@ -43,6 +46,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   lang,
   onToggleLang,
   onOpenSettings,
+  onOpenGeminiConnect,
+  geminiConnected,
   onOpenExport,
   onSaveJson,
   onLoadJson,
@@ -142,8 +147,18 @@ export const TopBar: React.FC<TopBarProps> = ({
         />
 
         <button
+          id="btn-gemini-connect-top"
+          className={`btn btn-sm ${geminiConnected ? 'btn-primary' : 'btn-amber'}`}
+          onClick={onOpenGeminiConnect}
+          title="Đăng nhập & kết nối Google Gemini Thinking + Imagen 3 + Veo"
+        >
+          <Sparkles size={13} />{' '}
+          <span className="hide-mobile">{geminiConnected ? 'Gemini ✓' : 'Đăng nhập Gemini'}</span>
+        </button>
+
+        <button
           id="btn-api-settings"
-          className={`btn btn-sm ${hasApiKeys ? 'btn-amber' : ''}`}
+          className={`btn btn-sm ${hasApiKeys ? 'btn-ghost' : ''}`}
           onClick={onOpenSettings}
           title={t.apiSettings}
         >
