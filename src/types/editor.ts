@@ -63,7 +63,18 @@ export type LightingMood =
   | 'natural-day'
   | 'studio-key';
 
-export type AiRenderMode = 'photoreal-cinema' | '2d-animation';
+export type AiRenderMode = 'photoreal-cinema' | '2d-animation' | 'hybrid-overlay';
+
+export type CharacterAction =
+  | 'walk'
+  | 'wave'
+  | 'point'
+  | 'sit-coffee'
+  | 'row-boat'
+  | 'podcast-talk'
+  | 'campfire'
+  | 'stroll-night'
+  | 'present';
 
 export type VideoAiProvider = 'auto-free' | 'fal' | 'runway' | 'gemini-veo';
 
@@ -101,12 +112,15 @@ export interface AiSceneData {
   lensSpec?: string;
   lighting?: LightingMood;
   actionDesc?: string;
+  characterAction?: CharacterAction;
   renderMode?: AiRenderMode;
+  videoSourceKind?: 'ai-mp4' | 'stock-video' | 'living-animation' | 'upload-video' | 'upload-image';
   speakerName?: string;
   speakerVoiceId?: string;
   speakerGender?: 'female' | 'male' | 'child';
   speakerColor?: string;
   dialogueText?: string;
+  characterLock?: string;
   showCharacter?: boolean;
   characterPose?: 'host-left' | 'host-right' | 'center-talk' | 'duo-dialogue';
   sceneIndex: number;
@@ -235,6 +249,8 @@ export interface ApiSettings {
   elevenLabsApiKey: string;
   runwayApiKey: string;
   falApiKey?: string;
+  pexelsApiKey?: string;
+  pixabayApiKey?: string;
   preferredVideoProvider?: VideoAiProvider;
   preferredVideoModel?: string;
   preferredGeminiModel?: string;

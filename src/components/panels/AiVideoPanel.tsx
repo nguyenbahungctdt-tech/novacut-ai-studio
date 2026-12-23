@@ -11,7 +11,6 @@ import {
   Plus,
   Trash2,
   Camera,
-  Image as ImageIcon,
   Wand2,
   Settings,
 } from 'lucide-react';
@@ -21,6 +20,7 @@ import type {
   ApiSettings,
   AspectRatio,
   CameraMotion,
+  CharacterAction,
   LightingMood,
   MediaAsset,
   ShotType,
@@ -37,7 +37,7 @@ import {
   detectActiveVideoProvider,
   getEnvironmentStockQuery,
   requestRealCloudVideo,
-  requestSceneKeyframe,
+  requestSceneStockVideo,
   type GeminiDirectorNotes,
 } from '../../utils/aiDirectorApi';
 import { getVoiceById, VOICE_CAST } from '../../utils/voiceCast';
@@ -91,6 +91,18 @@ const LIGHTING_OPTIONS: { id: LightingMood; label: string }[] = [
   { id: 'neon-rain', label: 'Mưa đêm Neon' },
   { id: 'natural-day', label: 'Ánh sáng ban ngày' },
   { id: 'studio-key', label: 'Đèn Studio 3 điểm' },
+];
+
+const ACTION_OPTIONS: { id: CharacterAction; label: string }[] = [
+  { id: 'walk', label: 'Bước đi / Leo núi' },
+  { id: 'row-boat', label: 'Chèo thuyền trên hồ' },
+  { id: 'sit-coffee', label: 'Ngồi uống cà phê' },
+  { id: 'point', label: 'Chỉ tay ngắm cảnh/thác' },
+  { id: 'campfire', label: 'Ngồi bên lửa trại' },
+  { id: 'stroll-night', label: 'Dạo chợ đêm đèn lồng' },
+  { id: 'podcast-talk', label: 'Thu âm Podcast' },
+  { id: 'wave', label: 'Vẫy tay chào / Kết phim' },
+  { id: 'present', label: 'Dẫn chuyện linh hoạt' },
 ];
 
 const IDEA_SUGGESTIONS = [
@@ -236,8 +248,9 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
               onStatus: (m) => setStatusText(m),
             });
             scenesReady[i] = { ...sc, generatedVideoUrl: vRes.videoUrl };
-          } catch {
-            // Gracefully fall back to Imagen keyframe + 2.5D cinema rig if Omni/Veo billing is unavailable
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Omni/Veo cần bật thanh toán';
+            onNotify(`Cảnh ${i + 1}: ${msg} — tự động chuyển sang Video Stock / Hoạt cảnh sống!`);
           }
         }
       }
@@ -265,10 +278,11 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
       });
       setScriptScenes(result.scenes);
       onLongFormGenerated(result, { replaceTimeline, includeBgm });
+      const mp4Count = result.scenes.filter((s) => s.videoSourceKind === 'ai-mp4').length;
+      const stockCount = result.scenes.filter((s) => s.videoSourceKind === 'stock-video').length;
+      const livingCount = result.scenes.filter((s) => s.videoSourceKind === 'living-animation').length;
       onNotify(
-        `Hoàn tất! Gemini đã tự suy nghĩ, dựng hình, lồng tiếng Việt & phụ đề (${result.scenes.length} cảnh • ${formatMinutesLabel(
-          Math.round(result.totalDuration)
-        )})!`
+        `Hoàn tất VIDEO chuyển động (${mp4Count} AI MP4 • ${stockCount} Stock Video • ${livingCount} Hoạt cảnh sống) + lồng tiếng & phụ đề!`
       );
     } finally {
       setGenerating(false);
@@ -281,35 +295,29 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
     setScriptScenes((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
   };
 
-  const handleGenerateSingleKeyframe = async (sc: EditableScriptScene) => {
+  const handleFetchSingleStockVideo = async (sc: EditableScriptScene) => {
     setBusySceneId(sc.id);
     try {
-      const prompt = buildDirectorPrompt({
-        shotType: sc.shotType || 'WS',
-        lensSpec: sc.lensSpec || '35mm f/1.4 Cinema',
-        subjectAction: sc.actionDesc || sc.visualBrief,
-        environment: sc.environment,
-        visualBrief: sc.visualBrief,
-        camera: sc.camera,
-        lighting: sc.lighting || 'golden-hour',
-        style,
-        characterLock: characterLock.trim() || undefined,
-      });
-      const kf = await requestSceneKeyframe({
-        prompt,
+      const sv = await requestSceneStockVideo({
         searchQuery: getEnvironmentStockQuery(sc.environment, `${idea} ${sc.title}`),
+        fallbackQuery: getEnvironmentStockQuery(sc.environment, ''),
         aspectRatio,
         apiSettings,
       });
-      if (kf.imageUrl) {
+      if (sv.videoUrl) {
         updateScene(sc.id, {
-          generatedImageUrl: kf.imageUrl,
-          keyframeCredit: kf.credit,
-          directorPrompt: prompt,
+          generatedVideoUrl: sv.videoUrl,
+          generatedImageUrl: sv.posterUrl || sc.generatedImageUrl,
+          videoSourceKind: 'stock-video',
+          keyframeCredit: sv.credit,
         });
-        onNotify(`Đã tạo Keyframe thực tế cho ${sc.title} (${kf.credit})!`);
+        onNotify(`Đã tìm được VIDEO thật cho ${sc.title} (${sv.credit})!`);
       } else {
-        onNotify('Chưa lấy được ảnh trực tuyến (mạng bị chặn) — hệ thống sẽ dùng nền 2.5D điện ảnh khi dựng.');
+        updateScene(sc.id, {
+          videoSourceKind: 'living-animation',
+          keyframeCredit: 'Hoạt cảnh sống 2D/Parallax',
+        });
+        onNotify('Không tìm thấy stock video ngoài — dùng Hoạt cảnh sống nhân vật & bối cảnh chuyển động!');
       }
     } finally {
       setBusySceneId(null);
@@ -417,10 +425,13 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
 
       setScriptScenes(result.scenes);
       onLongFormGenerated(result, { replaceTimeline, includeBgm });
+      const aiCount = result.scenes.filter((s) => s.videoSourceKind === 'ai-mp4').length;
+      const stockCount = result.scenes.filter((s) => s.videoSourceKind === 'stock-video').length;
+      const livingCount = result.scenes.filter((s) => s.videoSourceKind === 'living-animation').length;
       onNotify(
-        renderMode === 'photoreal-cinema'
-          ? `Đã dựng Phim AI chân thực ${formatMinutesLabel(Math.round(result.totalDuration))} (${result.scenes.length} cảnh quay • đa góc máy & ánh sáng điện ảnh)!`
-          : `Đã dựng Video AI hoạt hình 2D ${formatMinutesLabel(Math.round(result.totalDuration))} (${result.scenes.length} cảnh)!`
+        `Đã dựng VIDEO chuyển động ${formatMinutesLabel(
+          Math.round(result.totalDuration)
+        )} (${aiCount} AI MP4 • ${stockCount} Stock Video • ${livingCount} Hoạt cảnh sống)!`
       );
     } catch {
       onNotify('Không thể tạo video AI. Vui lòng thử lại.');
@@ -514,23 +525,31 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         </button>
       </div>
 
-      {/* Mode Switcher: Photoreal Cinema vs 2D Animation */}
-      <div style={{ display: 'flex', gap: 5 }}>
+      {/* Mode Switcher: 3 Genuine Video Modes (zero static slideshows!) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
         <button
           id="ai-mode-photoreal"
           className={`btn btn-sm ${renderMode === 'photoreal-cinema' ? 'btn-primary' : ''}`}
-          style={{ flex: 1, fontSize: 11 }}
+          style={{ fontSize: 10, padding: '6px 4px', whiteSpace: 'normal', lineHeight: 1.2 }}
           onClick={() => setRenderMode('photoreal-cinema')}
         >
-          <Camera size={12} /> Điện ảnh Chân thực
+          <Camera size={11} /> Video Thật / Stock
         </button>
         <button
           id="ai-mode-2d"
           className={`btn btn-sm ${renderMode === '2d-animation' ? 'btn-amber' : ''}`}
-          style={{ flex: 1, fontSize: 11 }}
+          style={{ fontSize: 10, padding: '6px 4px', whiteSpace: 'normal', lineHeight: 1.2 }}
           onClick={() => setRenderMode('2d-animation')}
         >
-          <Sparkles size={12} /> Hoạt hình 2D
+          <Sparkles size={11} /> Hoạt cảnh Sống
+        </button>
+        <button
+          id="ai-mode-hybrid"
+          className={`btn btn-sm ${renderMode === 'hybrid-overlay' ? 'btn-primary' : ''}`}
+          style={{ fontSize: 10, padding: '6px 4px', whiteSpace: 'normal', lineHeight: 1.2 }}
+          onClick={() => setRenderMode('hybrid-overlay')}
+        >
+          <Film size={11} /> MC + Video Nền
         </button>
       </div>
 
@@ -791,7 +810,13 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
                           borderRadius: 3,
                         }}
                       >
-                        {sc.generatedVideoUrl ? 'MP4 AI ✓' : sc.keyframeCredit || 'Keyframe ✓'}
+                        {sc.videoSourceKind === 'ai-mp4'
+                          ? 'AI MP4 ✓'
+                          : sc.videoSourceKind === 'stock-video'
+                          ? 'STOCK VIDEO ✓'
+                          : sc.videoSourceKind === 'living-animation'
+                          ? 'HOẠT CẢNH SỐNG ✓'
+                          : sc.keyframeCredit || 'Sẵn sàng'}
                       </span>
                     </div>
                   )}
@@ -839,16 +864,29 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
                     <select
                       className="select-box"
                       style={{ padding: '4px 5px', fontSize: 10 }}
-                      value={sc.camera}
-                      onChange={(e) => updateScene(sc.id, { camera: e.target.value as CameraMotion })}
+                      value={sc.characterAction || 'present'}
+                      onChange={(e) => updateScene(sc.id, { characterAction: e.target.value as CharacterAction })}
                     >
-                      <option value="zoom-in">Dolly In</option>
-                      <option value="zoom-out">Crane Out</option>
-                      <option value="pan-right">Tracking Pan</option>
-                      <option value="orbit">Orbit 180°</option>
-                      <option value="handheld">Handheld Doc</option>
+                      {ACTION_OPTIONS.map((ac) => (
+                        <option key={ac.id} value={ac.id}>
+                          {ac.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
+
+                  <select
+                    className="select-box"
+                    style={{ padding: '4px 5px', fontSize: 10 }}
+                    value={sc.camera}
+                    onChange={(e) => updateScene(sc.id, { camera: e.target.value as CameraMotion })}
+                  >
+                    <option value="zoom-in">Máy quay: Dolly In (Tiến mượt)</option>
+                    <option value="zoom-out">Máy quay: Crane Out (Mở rộng)</option>
+                    <option value="pan-right">Máy quay: Tracking Pan (Lia ngang)</option>
+                    <option value="orbit">Máy quay: Orbit 180° (Quay vòng)</option>
+                    <option value="handheld">Máy quay: Handheld (Tài liệu)</option>
+                  </select>
 
                   <input
                     className="input-box"
@@ -870,9 +908,9 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
                       className="btn btn-sm"
                       style={{ flex: 1, fontSize: 10, padding: '3px 6px' }}
                       disabled={isBusy}
-                      onClick={() => void handleGenerateSingleKeyframe(sc)}
+                      onClick={() => void handleFetchSingleStockVideo(sc)}
                     >
-                      {isBusy ? <Loader2 size={10} /> : <ImageIcon size={10} />} Ảnh Keyframe thật
+                      {isBusy ? <Loader2 size={10} /> : <Film size={10} />} Tìm Video Stock thật
                     </button>
                     <button
                       className="btn btn-sm btn-amber"
@@ -972,7 +1010,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
             checked={autoFetchKeyframes}
             onChange={(e) => setAutoFetchKeyframes(e.target.checked)}
           />
-          <span>Tự động tạo/tìm ảnh thực tế riêng từng cảnh quay</span>
+          <span>Tự động tìm Video thật (MP4/WebM) hoặc dựng Hoạt cảnh sống chuyển động</span>
         </label>
         <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, cursor: 'pointer' }}>
           <input

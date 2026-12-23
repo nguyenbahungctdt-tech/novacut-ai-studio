@@ -127,6 +127,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="field-group">
+            <label className="field-label" htmlFor="key-pexels">
+              <span>Pexels Video API Key (Miễn phí)</span>
+              <span style={{ color: '#00d4c8' }}>Kho Video HD MP4 thật</span>
+            </label>
+            <input
+              id="key-pexels"
+              type="password"
+              className="input-box"
+              placeholder="Miễn phí tại pexels.com/api..."
+              value={draft.pexelsApiKey || ''}
+              onChange={(e) => setDraft({ ...draft, pexelsApiKey: e.target.value })}
+            />
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="key-pixabay">
+              <span>Pixabay Video API Key (Miễn phí)</span>
+              <span style={{ color: '#00d4c8' }}>Kho Video CC0 MP4</span>
+            </label>
+            <input
+              id="key-pixabay"
+              type="password"
+              className="input-box"
+              placeholder="Miễn phí tại pixabay.com/api/docs..."
+              value={draft.pixabayApiKey || ''}
+              onChange={(e) => setDraft({ ...draft, pixabayApiKey: e.target.value })}
+            />
+          </div>
+
+          <div className="field-group">
             <label className="field-label" htmlFor="key-video-model">
               <span>Mô hình Video AI ưu tiên</span>
               <span style={{ color: '#00d4c8' }}>Tự nhận theo khóa</span>

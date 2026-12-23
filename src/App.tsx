@@ -133,6 +133,8 @@ export function App() {
         vid.crossOrigin = 'anonymous';
         vid.src = asset.url;
         vid.playsInline = true;
+        vid.loop = true;
+        vid.muted = asset.sourceTag === 'ai-video';
         vid.preload = 'auto';
         vid.onloadeddata = () => setMediaVersion((v) => v + 1);
         mediaElementsRef.current.set(asset.id, vid);
