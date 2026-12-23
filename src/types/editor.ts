@@ -76,7 +76,9 @@ export type CharacterAction =
   | 'stroll-night'
   | 'present';
 
-export type VideoAiProvider = 'auto-free' | 'fal' | 'runway' | 'gemini-veo';
+export type VideoAiProvider = 'auto-free' | 'apiz' | 'custom' | 'fal' | 'runway' | 'gemini-veo';
+
+export type ApiGateway = 'apiz' | 'gemini' | 'openai' | 'fal' | 'custom';
 
 export type EffectPreset =
   | 'none'
@@ -251,6 +253,13 @@ export interface ApiSettings {
   falApiKey?: string;
   pexelsApiKey?: string;
   pixabayApiKey?: string;
+  preferredGateway?: ApiGateway;
+  apizApiKey?: string;
+  customApiBaseUrl?: string;
+  customApiKey?: string;
+  preferredApizScriptModel?: string;
+  preferredApizImageModel?: string;
+  preferredApizVideoModel?: string;
   preferredVideoProvider?: VideoAiProvider;
   preferredVideoModel?: string;
   preferredGeminiModel?: string;

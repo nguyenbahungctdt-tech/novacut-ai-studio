@@ -150,10 +150,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           id="btn-gemini-connect-top"
           className={`btn btn-sm ${geminiConnected ? 'btn-primary' : 'btn-amber'}`}
           onClick={onOpenGeminiConnect}
-          title="Đăng nhập & kết nối Google Gemini Thinking + Imagen 3 + Veo"
+          title="Kết nối AI Đa cổng: APIZ (VNĐ/VietQR), Gemini Helium/Neon, Omni 1.2 Flash & Custom"
         >
           <Sparkles size={13} />{' '}
-          <span className="hide-mobile">{geminiConnected ? 'Gemini ✓' : 'Đăng nhập Gemini'}</span>
+          <span className="hide-mobile">{geminiConnected ? 'AI Đã Kết Nối ✓' : 'Kết nối AI'}</span>
         </button>
 
         <button

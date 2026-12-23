@@ -49,6 +49,123 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const falApiKey = String(body.falApiKey || process.env.FAL_KEY || '').trim();
     const runwayApiKey = String(body.runwayApiKey || process.env.RUNWAY_API_KEY || '').trim();
     const geminiApiKey = String(body.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+    const apizApiKey = String(body.apizApiKey || process.env.APIZ_API_KEY || '').trim();
+    const customApiBaseUrl = String(body.customApiBaseUrl || '').trim().replace(/\/+$/, '');
+    const customApiKey = String(body.customApiKey || '').trim();
+
+    // === APIZ (VNĐ / VietQR) & CUSTOM OPENAI-COMPATIBLE VIDEO GATEWAY ===
+    // Supports gemini-omni-1.2-flash (600đ/s), grok-imagine-video-1.5 (850đ/s),
+    // seedance-2.0-mini (900đ/s), minimax-h3 (1.000đ/s), seedance-2.6-flash (1.000đ/s), wan3.0-video (2.140đ/s)
+    if (provider === 'apiz' || provider === 'custom') {
+      const base = provider === 'apiz' ? 'https://api.apiz.vn' : customApiBaseUrl;
+      const token = provider === 'apiz' ? apizApiKey : customApiKey;
+      if (!token || !base) {
+        sendJson(res, 400, {
+          error:
+            provider === 'apiz'
+              ? 'Thiếu APIZ API Key (VNĐ / VietQR). Hãy mở mục Kết nối AI để nhập khóa.'
+              : 'Thiếu Base URL hoặc API Key cho cổng tùy chỉnh.',
+        });
+        return;
+      }
+      const v1 = base.endsWith('/v1') ? base : `${base}/v1`;
+      const modelId = String(body.model || 'gemini-omni-1.2-flash').trim();
+
+      if (action === 'submit') {
+        const payload: Record<string, unknown> = {
+          model: modelId,
+          prompt,
+          aspect_ratio: aspectRatio === '4:5' ? '3:4' : aspectRatio,
+          duration: Math.max(4, Math.min(10, duration)),
+        };
+        if (imageUrl) payload.image_url = imageUrl;
+
+        let resp = await fetch(`${v1}/videos/generations`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+        if (resp.status === 404) {
+          resp = await fetch(`${v1}/videos`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(payload),
+          });
+        }
+        const data = (await resp.json()) as {
+          id?: string;
+          task_id?: string;
+          request_id?: string;
+          video_url?: string;
+          data?: { url?: string }[];
+          error?: { message?: string } | string;
+        };
+        if (!resp.ok) {
+          const msg =
+            typeof data?.error === 'string'
+              ? data.error
+              : data?.error?.message || `HTTP ${resp.status} khi gọi ${modelId}`;
+          sendJson(res, resp.status || 502, { error: msg });
+          return;
+        }
+        const directUrl = data.video_url || data.data?.[0]?.url;
+        if (directUrl) {
+          sendJson(res, 200, { provider, modelId, status: 'COMPLETED', videoUrl: directUrl });
+          return;
+        }
+        const jobId = data.id || data.task_id || data.request_id;
+        if (jobId) {
+          sendJson(res, 200, { provider, modelId, requestId: jobId, status: 'IN_QUEUE' });
+          return;
+        }
+        sendJson(res, 502, { error: 'Cổng API không trả về video_url hoặc mã tác vụ.' });
+        return;
+      }
+
+      if (action === 'status') {
+        const requestId = String(body.requestId || '').trim();
+        let stResp = await fetch(`${v1}/videos/generations/${encodeURIComponent(requestId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (stResp.status === 404) {
+          stResp = await fetch(`${v1}/videos/${encodeURIComponent(requestId)}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+        const stData = (await stResp.json()) as {
+          status?: string;
+          video_url?: string;
+          output?: { url?: string } | string[];
+          url?: string;
+          error?: { message?: string } | string;
+        };
+        const outUrl =
+          stData.video_url ||
+          stData.url ||
+          (Array.isArray(stData.output) ? stData.output[0] : stData.output?.url);
+        if (outUrl || /succeed|complet/i.test(String(stData.status || ''))) {
+          if (outUrl) {
+            sendJson(res, 200, { status: 'COMPLETED', videoUrl: outUrl });
+            return;
+          }
+        }
+        if (/fail|error/i.test(String(stData.status || ''))) {
+          sendJson(res, 200, {
+            status: 'FAILED',
+            error: typeof stData.error === 'string' ? stData.error : stData.error?.message || 'Render thất bại',
+          });
+          return;
+        }
+        sendJson(res, 200, { status: stData.status || 'IN_PROGRESS' });
+        return;
+      }
+    }
 
     // === FAL.AI QUEUE (Kling Pro / Google Veo 3.1 / MiniMax H3 / Wan 3.0) ===
     if (provider === 'fal') {

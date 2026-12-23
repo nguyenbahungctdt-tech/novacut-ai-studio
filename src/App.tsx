@@ -1238,11 +1238,15 @@ export function App() {
   );
 
   const hasApiKeys = Boolean(
-    apiSettings.geminiApiKey ||
-      apiSettings.openaiApiKey ||
-      apiSettings.elevenLabsApiKey ||
-      apiSettings.runwayApiKey ||
-      apiSettings.falApiKey
+    apiSettings.apizApiKey?.trim() ||
+      apiSettings.customApiKey?.trim() ||
+      apiSettings.geminiApiKey?.trim() ||
+      apiSettings.openaiApiKey?.trim() ||
+      apiSettings.elevenLabsApiKey?.trim() ||
+      apiSettings.falApiKey?.trim() ||
+      apiSettings.runwayApiKey?.trim() ||
+      apiSettings.pexelsApiKey?.trim() ||
+      apiSettings.pixabayApiKey?.trim()
   );
 
   const navItems: { id: LeftTab; label: string; icon: React.ReactNode; ai?: boolean }[] = [
@@ -1277,7 +1281,11 @@ export function App() {
         onToggleLang={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
         onOpenSettings={() => setShowSettings(true)}
         onOpenGeminiConnect={() => setShowGeminiConnect(true)}
-        geminiConnected={Boolean(apiSettings.geminiApiKey?.trim())}
+        geminiConnected={Boolean(
+          apiSettings.apizApiKey?.trim() ||
+            apiSettings.geminiApiKey?.trim() ||
+            (apiSettings.customApiBaseUrl?.trim() && apiSettings.customApiKey?.trim())
+        )}
         onOpenExport={() => {
           setIsPlaying(false);
           setShowExport(true);
@@ -1346,6 +1354,10 @@ export function App() {
                 assets={assets}
                 aspectRatio={aspectRatio}
                 apiSettings={apiSettings}
+                onChangeAspectRatio={(r) => {
+                  pushHistory();
+                  setAspectRatio(r);
+                }}
                 onUploadFiles={handleUploadFiles}
                 onOpenSettings={() => setShowSettings(true)}
                 onOpenGeminiConnect={() => setShowGeminiConnect(true)}
