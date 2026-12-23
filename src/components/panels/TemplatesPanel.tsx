@@ -10,6 +10,7 @@ import {
   type TemplateCategory,
 } from '../../utils/capcutTemplates';
 import { generateSynthAudio, type SynthPresetId } from '../../utils/audioSynth';
+import { buildCurveSvgPath, SPEED_CURVES } from '../../utils/speedCurve';
 import type { EffectPreset } from '../../types/editor';
 import { uid } from '../../utils/time';
 
@@ -141,9 +142,11 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
       uses: 'Mới đăng',
       aspectRatio: '9:16',
       duration: 14,
+      slotCount: 5,
       filter: 'teal-orange',
       transition: 'zoom-in',
       motion: 'ken-burns',
+      speedCurve: 'hero-time',
       effect: newEffect,
       effectLabel: newEffect,
       bpm: 128,
@@ -315,17 +318,18 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
         ))}
       </div>
 
-      {/* 50 Rich Previewable CapCut Template Cards */}
+      {/* 56 CapCut-Faithful Trending Template Cards with Speed Curve & Beat-Cut Bar */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {filtered.map((tpl) => {
           const isPreviewing = previewingId === tpl.id;
+          const curveMeta = SPEED_CURVES[tpl.speedCurve || 'none'];
           return (
             <div key={tpl.id} className="media-card" style={{ flexDirection: 'row', gap: 0 }}>
-              {/* Visual Preview with Real Photo + Filter + Effect Tag */}
+              {/* Visual Preview with Real Photo + Filter + Graceful Gradient Fallback */}
               <div
                 style={{
-                  width: 96,
-                  minHeight: 88,
+                  width: 98,
+                  minHeight: 102,
                   position: 'relative',
                   flexShrink: 0,
                   overflow: 'hidden',
@@ -335,12 +339,15 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
                 <img
                   src={tpl.previewImage}
                   alt={tpl.name}
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
                   style={{
                     width: '100%',
                     height: '100%',
                     objectFit: 'cover',
                     filter: PREVIEW_FILTERS[tpl.filter] || 'none',
-                    opacity: 0.88,
+                    opacity: 0.9,
                     display: 'block',
                   }}
                 />
@@ -358,6 +365,21 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
                   }}
                 >
                   {tpl.code} {tpl.tag}
+                </span>
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: 22,
+                    left: 4,
+                    fontSize: 8,
+                    fontWeight: 700,
+                    background: 'rgba(0,0,0,0.68)',
+                    color: '#e2e8f0',
+                    padding: '1px 4px',
+                    borderRadius: 3,
+                  }}
+                >
+                  {tpl.uses} dùng
                 </span>
                 <span
                   style={{
@@ -381,8 +403,8 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
                 </span>
               </div>
 
-              {/* Template Details: Effect + Music Genre + BPM + Cut Count + Preview Music + Apply */}
-              <div style={{ flex: 1, padding: '7px 8px', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 4 }}>
+              {/* Template Details: FX + Speed Curve SVG + Beat Timeline Bar + Music + Apply */}
+              <div style={{ flex: 1, padding: '6px 8px', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 4 }}>
                 <div>
                   <div
                     style={{
@@ -397,10 +419,54 @@ export const TemplatesPanel: React.FC<TemplatesPanelProps> = ({
                   >
                     {tpl.name}
                   </div>
-                  <div style={{ fontSize: 10, color: '#00d4c8', marginTop: 2 }}>
-                    FX: {tpl.effectLabel} • {tpl.cutPattern.length} nhịp cắt
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, marginTop: 2 }}>
+                    <span style={{ fontSize: 9.5, color: '#00d4c8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {tpl.effectLabel} • {tpl.slotCount} ảnh/clip
+                    </span>
+                    <span
+                      title={`Đường cong tốc độ: ${curveMeta.label} (${curveMeta.desc})`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        background: 'rgba(245,158,11,0.12)',
+                        border: '1px solid rgba(245,158,11,0.32)',
+                        borderRadius: 4,
+                        padding: '1px 4px',
+                        fontSize: 8.5,
+                        color: '#fbbf24',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <svg width={24} height={9} viewBox="0 0 88 28">
+                        <path
+                          d={buildCurveSvgPath(tpl.speedCurve || 'none', 88, 28)}
+                          fill="none"
+                          stroke="#fbbf24"
+                          strokeWidth="4.5"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      {curveMeta.label.split(' ')[0]}
+                    </span>
                   </div>
-                  <div style={{ fontSize: 10, color: '#9ba4b5' }}>
+
+                  {/* Proportional Mini Beat-Cut Timeline Strip */}
+                  <div style={{ display: 'flex', gap: 2, height: 4, marginTop: 4, borderRadius: 2, overflow: 'hidden' }}>
+                    {tpl.cutPattern.map((seg, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          flex: seg,
+                          background: i % 2 === 0 ? '#00d4c8' : '#f59e0b',
+                          opacity: i === 0 ? 0.95 : 0.72,
+                        }}
+                        title={`Nhịp ${i + 1}: ${seg}s`}
+                      />
+                    ))}
+                  </div>
+
+                  <div style={{ fontSize: 9.5, color: '#9ba4b5', marginTop: 3 }}>
                     ♪ {tpl.musicLabel} ({tpl.bpm} BPM) • {tpl.aspectRatio} • {tpl.duration}s
                   </div>
                 </div>

@@ -1,18 +1,26 @@
 import {
   DEFAULT_COLOR,
   DEFAULT_TRANSFORM,
+  type AiRenderMode,
   type AiSceneData,
   type AiVideoStyle,
   type ApiSettings,
   type AspectRatio,
   type CameraMotion,
+  type LightingMood,
   type MediaAsset,
   type SceneEnvironment,
+  type ShotType,
   type TimelineClip,
   type TransitionType,
 } from '../types/editor';
 import { uid } from './time';
 import { getVoiceById } from './voiceCast';
+import {
+  buildDirectorPrompt,
+  getEnvironmentStockQuery,
+  requestSceneKeyframe,
+} from './aiDirectorApi';
 
 export type ScriptGenre =
   | 'travel-dialogue'
@@ -28,17 +36,29 @@ export interface EditableScriptScene {
   speakerVoiceId: string;
   dialogue: string;
   visualBrief: string;
+  actionDesc?: string;
+  directorPrompt?: string;
+  shotType?: ShotType;
+  lensSpec?: string;
+  lighting?: LightingMood;
+  renderMode?: AiRenderMode;
   duration: number;
   environment: SceneEnvironment;
   camera: CameraMotion;
   transition: TransitionType;
   showCharacter: boolean;
   attachedAssetId?: string;
+  generatedImageUrl?: string;
+  generatedVideoUrl?: string;
+  keyframeCredit?: string;
 }
 
 export interface LongFormAiVideoRequest {
   prompt: string;
   style: AiVideoStyle;
+  renderMode?: AiRenderMode;
+  characterLock?: string;
+  autoFetchKeyframes?: boolean;
   cameraMode: 'auto' | CameraMotion;
   totalDuration: number; // 15..300 seconds (up to 5 minutes)
   aspectRatio: AspectRatio;
@@ -55,6 +75,7 @@ export interface LongFormAiVideoResult {
   scenes: EditableScriptScene[];
   videoClips: TimelineClip[];
   subtitleClips: TimelineClip[];
+  generatedAssets: MediaAsset[];
   narrationItems: {
     startTime: number;
     duration: number;
@@ -775,14 +796,15 @@ export function renderAiSceneFrame(
 
   ctx.restore(); // end camera rig
 
-  // === RENDER ANIMATED CHARACTER(S) RIGHT IN THE SCENE! ===
-  if (scene.showCharacter !== false && scene.speakerName) {
+  // === RENDER OPTIONAL 2D CHARACTERS ONLY IN '2d-animation' MODE ===
+  const isPhotoreal = scene.renderMode !== '2d-animation';
+  const speakingNow = progress > 0.04 && progress < 0.94;
+
+  if (!isPhotoreal && scene.showCharacter !== false && scene.speakerName) {
     const charScale = Math.min(W, H) / 720;
     const pose = scene.characterPose || (scene.sceneIndex % 2 === 0 ? 'host-left' : 'host-right');
-    const speakingNow = progress > 0.04 && progress < 0.94;
 
     if (pose === 'duo-dialogue') {
-      // Draw companion listener on opposite side + active speaker in focus
       drawAnimatedCharacter(
         ctx,
         W * 0.74,
@@ -832,44 +854,158 @@ export function renderAiSceneFrame(
     }
   }
 
-  // Character speaker badge pill (top-right, never overlaps top-left DAKKEN AI STUDIO badge)
+  // === PHOTOREALISTIC CINEMA ATMOSPHERE & PHYSICS LAYER ===
+  if (isPhotoreal) {
+    // 1) Volumetric drifting fog / mist bands for depth parallax
+    if (
+      scene.environment === 'mountain-mist' ||
+      scene.environment === 'forest-waterfall' ||
+      scene.environment === 'sunrise-bay' ||
+      scene.lighting === 'volumetric-fog'
+    ) {
+      for (let m = 0; m < 4; m++) {
+        const mx = (((m * 0.34 + t * (0.016 + m * 0.005)) % 1.6) - 0.3) * W;
+        const my = H * (0.52 + m * 0.11);
+        const mg = ctx.createRadialGradient(mx, my, 12, mx, my, W * 0.34);
+        mg.addColorStop(0, 'rgba(240, 248, 255, 0.18)');
+        mg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.ellipse(mx, my, W * 0.34, H * 0.14, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2) Anamorphic diagonal golden sun shafts
+    if (
+      scene.lighting === 'golden-hour' ||
+      scene.environment === 'golden-city' ||
+      scene.environment === 'cafe-food'
+    ) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const rayGrad = ctx.createLinearGradient(0, 0, W * 0.72, H * 0.72);
+      rayGrad.addColorStop(0, 'rgba(251, 191, 36, 0.18)');
+      rayGrad.addColorStop(0.45, 'rgba(245, 158, 11, 0.06)');
+      rayGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = rayGrad;
+      const sway = Math.sin(t * 0.4) * W * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.05 + sway, 0);
+      ctx.lineTo(W * 0.36 + sway, 0);
+      ctx.lineTo(W * 0.85 + sway, H);
+      ctx.lineTo(W * 0.42 + sway, H);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3) Glistening rain streaks for neon-night / rain moods
+    if (scene.lighting === 'neon-rain' || scene.environment === 'neon-night') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.22)';
+      ctx.lineWidth = 1.2;
+      for (let r = 0; r < 28; r++) {
+        const rx = ((rand() * W + t * 90) % W + W) % W;
+        const ry = ((rand() * H + t * (480 + (r % 5) * 60)) % H + H) % H;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 5, ry + 20);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 4) Ambient cinema dust motes / fireflies
+    ctx.save();
+    for (let d = 0; d < 18; d++) {
+      const dx = ((d * 83 + Math.sin(t * 0.6 + d) * 45) % W + W) % W;
+      const dy = ((d * 57 - t * (10 + (d % 4) * 5)) % H + H) % H;
+      const alphaP = 0.2 + 0.35 * Math.abs(Math.sin(t * 1.6 + d * 1.3));
+      ctx.fillStyle = palette.particleColor;
+      ctx.globalAlpha = alphaP;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 1.5 + (d % 2) * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Character speaker badge pill with live animated voice waveform (top-right, never overlaps left badge)
   if (scene.speakerName) {
     const scaleF = Math.min(W, H) / 720;
-    const fontSize = Math.max(13, Math.round(15 * scaleF));
-    const padX = Math.round(13 * scaleF);
-    const padY = Math.round(6 * scaleF);
+    const fontSize = Math.max(14, Math.round(16 * scaleF));
+    const padX = Math.round(14 * scaleF);
+    const padY = Math.round(7 * scaleF);
+    const eqW = Math.round(24 * scaleF);
     ctx.save();
     ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
-    const label = `${scene.speakerName}  •  ${scene.sceneTitle}`;
+    const shortTitle = scene.sceneTitle.replace(/^Cảnh\s*\d+:\s*/i, '');
+    const shotPrefix = scene.shotType ? `${scene.shotType} • ` : '';
+    const label = `${shotPrefix}${scene.speakerName}  •  ${shortTitle}`;
     const textW = ctx.measureText(label).width;
-    const bw = Math.min(W * 0.62, textW + padX * 2 + Math.round(12 * scaleF));
+    const bw = Math.min(W * 0.62, textW + padX * 2 + eqW + Math.round(14 * scaleF));
     const bh = fontSize + padY * 2;
     const bx = Math.max(Math.round(20 * scaleF), W - bw - Math.round(22 * scaleF));
-    const by = Math.round(H * 0.055);
-    ctx.fillStyle = 'rgba(11, 13, 17, 0.78)';
+    const by = scene.style === 'cinematic' || scene.letterbox ? Math.round(H * 0.075) : Math.round(H * 0.048);
+    ctx.fillStyle = 'rgba(11, 13, 17, 0.72)';
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, bh, bh / 2);
     ctx.fill();
-    ctx.fillStyle = scene.speakerColor || '#00D4C8';
-    ctx.beginPath();
-    ctx.arc(bx + padX, by + bh / 2, Math.round(4.5 * scaleF), 0, Math.PI * 2);
-    ctx.fill();
+    ctx.strokeStyle = `${scene.speakerColor || '#00D4C8'}55`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Animated voice equalizer bars
+    const barBaseX = bx + padX;
+    for (let b = 0; b < 4; b++) {
+      const level = speakingNow ? 0.25 + 0.75 * Math.abs(Math.sin(t * 10 + b * 1.4)) : 0.22;
+      const barH = Math.max(3, Math.round((fontSize * 0.95) * level));
+      ctx.fillStyle = scene.speakerColor || '#00D4C8';
+      ctx.fillRect(
+        barBaseX + b * Math.round(5.5 * scaleF),
+        by + bh / 2 - barH / 2,
+        Math.round(3.2 * scaleF),
+        barH
+      );
+    }
+
     ctx.fillStyle = '#F3F5F8';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillText(label, bx + padX + Math.round(11 * scaleF), by + bh / 2 + 1, bw - padX * 2 - 12);
+    ctx.fillText(
+      label,
+      barBaseX + eqW + Math.round(6 * scaleF),
+      by + bh / 2 + 1,
+      bw - padX * 2 - eqW - 8
+    );
+    ctx.restore();
+  }
+
+  // Subtle camera spec footer tag (24mm • DOLLY IN • 24FPS) placed cleanly ABOVE letterbox bar
+  if (isPhotoreal && W >= 480) {
+    const scaleF = Math.min(W, H) / 720;
+    const lens = scene.lensSpec || '35mm f/1.8';
+    const camTag = `${lens.toUpperCase()}  •  ${scene.camera.toUpperCase()}  •  24FPS`;
+    const letterboxOffset = scene.style === 'cinematic' || scene.letterbox ? Math.round(H * 0.068) : Math.round(14 * scaleF);
+    ctx.save();
+    ctx.font = `600 ${Math.max(11, Math.round(12 * scaleF))}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = 'rgba(243, 245, 248, 0.72)';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(camTag, W - Math.round(22 * scaleF), H - letterboxOffset);
     ctx.restore();
   }
 
   // Cinema vignette
   const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.34, W / 2, H / 2, Math.max(W, H) * 0.74);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.4)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.42)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
   if (scene.style === 'cinematic' || scene.letterbox) {
-    const barH = Math.round(H * 0.052);
+    const barH = Math.round(H * 0.058);
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, barH);
     ctx.fillRect(0, H - barH, W, barH);
@@ -1076,6 +1212,33 @@ Chỉ trả về JSON thuần, không markdown.`;
     const userUploaded = opts.attachedMedia.filter((a) => a.sourceTag === 'upload');
     const attached = userUploaded.length > 0 ? userUploaded[i % userUploaded.length] : undefined;
 
+    const SHOT_CYCLE: ShotType[] = ['DRONE', 'WS', 'MS', 'CU', 'OTS', 'EWS', 'POV', 'MS'];
+    const LENS_CYCLE = ['24mm f/1.8 Anamorphic', '35mm f/1.4 Cinema', '50mm f/1.2 Prime', '85mm f/1.4 Portrait'];
+    const env = inferEnvironmentFromText(`${title} ${dialogue} ${visualBrief}`, i);
+    const lighting: LightingMood =
+      env === 'neon-night'
+        ? 'neon-rain'
+        : env === 'starlight-ridge'
+        ? 'blue-hour'
+        : env === 'studio-podcast'
+        ? 'studio-key'
+        : env === 'mountain-mist' || env === 'forest-waterfall'
+        ? 'volumetric-fog'
+        : 'golden-hour';
+    const shotType = SHOT_CYCLE[i % SHOT_CYCLE.length];
+    const lensSpec = LENS_CYCLE[i % LENS_CYCLE.length];
+    const camera = AUTO_CAMERAS[i % AUTO_CAMERAS.length];
+    const directorPrompt = buildDirectorPrompt({
+      shotType,
+      lensSpec,
+      subjectAction: visualBrief,
+      environment: env,
+      visualBrief,
+      camera,
+      lighting,
+      style: 'cinematic',
+    });
+
     scenes.push({
       id: uid('sc'),
       index: i,
@@ -1083,11 +1246,17 @@ Chỉ trả về JSON thuần, không markdown.`;
       speakerVoiceId: voiceId,
       dialogue,
       visualBrief,
+      actionDesc: visualBrief,
+      directorPrompt,
+      shotType,
+      lensSpec,
+      lighting,
+      renderMode: 'photoreal-cinema',
       duration: perSceneDur,
-      environment: inferEnvironmentFromText(`${title} ${dialogue} ${visualBrief}`, i),
-      camera: AUTO_CAMERAS[i % AUTO_CAMERAS.length],
+      environment: env,
+      camera,
       transition: i === 0 ? 'none' : AUTO_TRANSITIONS[i % AUTO_TRANSITIONS.length],
-      showCharacter: true,
+      showCharacter: false,
       attachedAssetId: attached?.id,
     });
   }
@@ -1095,10 +1264,17 @@ Chỉ trả về JSON thuần, không markdown.`;
   return scenes;
 }
 
+const FALLBACK_SAMPLE_URLS = [
+  '/samples/halong_aerial.jpg',
+  '/samples/saigon_sunset.jpg',
+  '/samples/neon_street.jpg',
+];
+
 export async function generateLongFormAiVideo(
   req: LongFormAiVideoRequest
 ): Promise<LongFormAiVideoResult> {
   const safeDuration = Math.max(15, Math.min(300, Math.round(req.totalDuration)));
+  const activeRenderMode: AiRenderMode = req.renderMode || 'photoreal-cinema';
 
   let scenes: EditableScriptScene[];
   if (req.customScenes && req.customScenes.length > 0) {
@@ -1107,11 +1283,12 @@ export async function generateLongFormAiVideo(
     scenes = req.customScenes.map((s, idx) => ({
       ...s,
       index: idx,
+      renderMode: activeRenderMode,
       duration: Math.max(4, Math.round(s.duration * ratio * 10) / 10),
       environment: inferEnvironmentFromText(`${s.title} ${s.dialogue} ${s.visualBrief}`, idx),
     }));
   } else {
-    req.onProgress?.(12, 'Đang viết kịch bản phân cảnh nhiều nhân vật...');
+    req.onProgress?.(10, 'Đang biên kịch phân cảnh điện ảnh & thông số máy quay...');
     scenes = await generateAiScriptDraft({
       idea: req.prompt,
       genre: 'travel-dialogue',
@@ -1119,6 +1296,7 @@ export async function generateLongFormAiVideo(
       attachedMedia: req.selectedMediaAssets,
       apiSettings: req.apiSettings,
     });
+    scenes = scenes.map((s) => ({ ...s, renderMode: activeRenderMode }));
   }
 
   let baseSeed = 2026;
@@ -1127,6 +1305,7 @@ export async function generateLongFormAiVideo(
   }
 
   const assetMap = new Map(req.selectedMediaAssets.map((a) => [a.id, a]));
+  const generatedAssets: MediaAsset[] = [];
   const videoClips: TimelineClip[] = [];
   const subtitleClips: TimelineClip[] = [];
   const narrationItems: LongFormAiVideoResult['narrationItems'] = [];
@@ -1137,22 +1316,107 @@ export async function generateLongFormAiVideo(
     const isLast = i === scenes.length - 1;
     const dur = isLast ? Math.max(4, Math.round((safeDuration - cursor) * 100) / 100) : sc.duration;
     const char = getVoiceById(sc.speakerVoiceId);
-    const refAsset = sc.attachedAssetId ? assetMap.get(sc.attachedAssetId) : undefined;
+    let refAsset = sc.attachedAssetId ? assetMap.get(sc.attachedAssetId) : undefined;
     const cam = req.cameraMode === 'auto' ? sc.camera : req.cameraMode;
     const transition: TransitionType = i === 0 ? 'none' : sc.transition;
     const pose: AiSceneData['characterPose'] =
       i % 3 === 1 ? 'duo-dialogue' : i % 2 === 0 ? 'host-left' : 'host-right';
 
+    const directorPrompt =
+      sc.directorPrompt ||
+      buildDirectorPrompt({
+        shotType: sc.shotType || 'WS',
+        lensSpec: sc.lensSpec || '35mm f/1.4 Cinema',
+        subjectAction: sc.actionDesc || sc.visualBrief,
+        environment: sc.environment,
+        visualBrief: sc.visualBrief,
+        camera: cam,
+        lighting: sc.lighting || 'golden-hour',
+        style: req.style,
+        characterLock: req.characterLock,
+      });
+
+    const pct = 15 + Math.round(((i + 0.5) / scenes.length) * 78);
+    req.onProgress?.(
+      pct,
+      activeRenderMode === 'photoreal-cinema'
+        ? `Đang tạo khung hình thực tế ${sc.shotType || 'WS'} • ${sc.title}...`
+        : `Đang dựng nhân vật 2D ${char.name} • ${sc.title}...`
+    );
+
+    // If user uploaded/selected a video or image, keep it.
+    // Otherwise in photoreal-cinema mode, auto-fetch a unique real keyframe photo or AI FLUX/Imagen image!
+    let keyframeCredit = sc.keyframeCredit;
+    if (!refAsset && sc.generatedVideoUrl) {
+      const vidAsset: MediaAsset = {
+        id: uid('aivid'),
+        name: `AI MP4: ${sc.title}`,
+        type: 'video',
+        url: sc.generatedVideoUrl,
+        duration: dur,
+        sourceTag: 'ai-video',
+        createdAt: Date.now(),
+      };
+      generatedAssets.push(vidAsset);
+      assetMap.set(vidAsset.id, vidAsset);
+      refAsset = vidAsset;
+    } else if (!refAsset && sc.generatedImageUrl) {
+      const imgAsset: MediaAsset = {
+        id: uid('aikf'),
+        name: `Keyframe: ${sc.title}`,
+        type: 'image',
+        url: sc.generatedImageUrl,
+        thumbnailUrl: sc.generatedImageUrl,
+        duration: dur,
+        sourceTag: 'ai-video',
+        createdAt: Date.now(),
+      };
+      generatedAssets.push(imgAsset);
+      assetMap.set(imgAsset.id, imgAsset);
+      refAsset = imgAsset;
+    } else if (!refAsset && activeRenderMode === 'photoreal-cinema' && req.autoFetchKeyframes !== false) {
+      const searchQ = getEnvironmentStockQuery(sc.environment, `${req.prompt} ${sc.title}`);
+      const kf = await requestSceneKeyframe({
+        prompt: directorPrompt,
+        searchQuery: searchQ,
+        aspectRatio: req.aspectRatio,
+        apiSettings: req.apiSettings,
+      });
+      const resolvedUrl = kf.imageUrl || FALLBACK_SAMPLE_URLS[i % FALLBACK_SAMPLE_URLS.length];
+      keyframeCredit = kf.imageUrl ? kf.credit : 'Dakken Cinema Sample';
+      const imgAsset: MediaAsset = {
+        id: uid('aikf'),
+        name: `Shot #${i + 1}: ${sc.title}`,
+        type: 'image',
+        url: resolvedUrl,
+        thumbnailUrl: resolvedUrl,
+        duration: dur,
+        sourceTag: 'ai-video',
+        createdAt: Date.now(),
+      };
+      generatedAssets.push(imgAsset);
+      assetMap.set(imgAsset.id, imgAsset);
+      refAsset = imgAsset;
+      sc.generatedImageUrl = resolvedUrl;
+      sc.keyframeCredit = keyframeCredit;
+    }
+
     const aiSceneData: AiSceneData = {
       prompt: req.prompt,
       sceneTitle: sc.title,
       visualBrief: sc.visualBrief,
+      directorPrompt,
+      shotType: sc.shotType || 'WS',
+      lensSpec: sc.lensSpec || '35mm f/1.4 Cinema',
+      lighting: sc.lighting || 'golden-hour',
+      actionDesc: sc.actionDesc || sc.visualBrief,
+      renderMode: activeRenderMode,
       speakerName: char.name,
       speakerVoiceId: char.id,
       speakerGender: char.gender,
       speakerColor: char.badgeColor,
       dialogueText: sc.dialogue,
-      showCharacter: sc.showCharacter !== false,
+      showCharacter: activeRenderMode === '2d-animation' && sc.showCharacter !== false,
       characterPose: pose,
       sceneIndex: i,
       totalScenes: scenes.length,
@@ -1162,11 +1426,10 @@ export async function generateLongFormAiVideo(
       seed: baseSeed + i * 137,
       referenceAssetId: refAsset?.id,
       referenceMediaType: refAsset?.type === 'video' ? 'video' : refAsset ? 'image' : undefined,
+      keyframeCredit,
+      generatedVideoUrl: sc.generatedVideoUrl,
       letterbox: req.style === 'cinematic',
     };
-
-    const pct = 20 + Math.round(((i + 1) / scenes.length) * 75);
-    req.onProgress?.(pct, `Đang dựng nhân vật ${char.name} & bối cảnh ${sc.title}...`);
 
     const thumb = await buildThumbnailForScene(
       aiSceneData,
@@ -1178,17 +1441,22 @@ export async function generateLongFormAiVideo(
       trackId: 'track-video',
       type: 'ai-scene',
       assetId: refAsset?.id,
-      name: `${sc.title} • ${char.name}`,
+      name: `${sc.shotType || 'SHOT'} • ${sc.title}`,
       startTime: Math.round(cursor * 100) / 100,
       duration: dur,
       trimStart: 0,
       speed: 1,
+      speedCurve: req.style === 'cinematic' ? 'hero-time' : 'none',
       volume: refAsset?.type === 'video' ? 0.15 : 1,
       fadeIn: i === 0 ? 0 : 0.25,
       fadeOut: isLast ? 0.6 : 0.25,
       transitionIn: transition,
       transform: { ...DEFAULT_TRANSFORM },
-      color: { ...DEFAULT_COLOR, vignette: 16 },
+      color: {
+        ...DEFAULT_COLOR,
+        filter: req.style === 'cinematic' ? 'cinematic' : req.style === 'cyberpunk' ? 'cyber-teal' : 'teal-orange',
+        vignette: 18,
+      },
       aiSceneData,
       thumbnailUrl: thumb,
     });
@@ -1243,12 +1511,18 @@ export async function generateLongFormAiVideo(
     cursor += dur;
   }
 
-  req.onProgress?.(100, 'Hoàn tất dựng Video AI có nhân vật & bối cảnh đúng kịch bản!');
+  req.onProgress?.(
+    100,
+    activeRenderMode === 'photoreal-cinema'
+      ? 'Hoàn tất dựng Phim AI chân thực theo Storyboard!'
+      : 'Hoàn tất dựng Video AI hoạt hình 2D đúng kịch bản!'
+  );
 
   return {
     scenes,
     videoClips,
     subtitleClips,
+    generatedAssets,
     narrationItems,
     totalDuration: Math.round(cursor * 100) / 100,
   };

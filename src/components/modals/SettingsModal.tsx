@@ -97,9 +97,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="field-group">
+            <label className="field-label" htmlFor="key-fal">
+              <span>Fal.ai API Key (Kling / Veo 3.1 / Wan 3.0 / FLUX)</span>
+              <span style={{ color: '#f59e0b' }}>Khuyên dùng • 1 khóa đa mô hình</span>
+            </label>
+            <input
+              id="key-fal"
+              type="password"
+              className="input-box"
+              placeholder="fal_key_..."
+              value={draft.falApiKey || ''}
+              onChange={(e) => setDraft({ ...draft, falApiKey: e.target.value })}
+            />
+          </div>
+
+          <div className="field-group">
             <label className="field-label" htmlFor="key-runway">
-              <span>Runway / Kling Video API Key</span>
-              <span style={{ color: '#f59e0b' }}>Tạo Video AI Cloud</span>
+              <span>Runway Gen-4 API Key</span>
+              <span style={{ color: '#f59e0b' }}>Tạo Video AI Điện ảnh 4K</span>
             </label>
             <input
               id="key-runway"
@@ -109,6 +124,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               value={draft.runwayApiKey}
               onChange={(e) => setDraft({ ...draft, runwayApiKey: e.target.value })}
             />
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="key-video-model">
+              <span>Mô hình Video AI ưu tiên</span>
+              <span style={{ color: '#00d4c8' }}>Tự nhận theo khóa</span>
+            </label>
+            <select
+              id="key-video-model"
+              className="select-box"
+              value={draft.preferredVideoModel || 'fal-ai/kling-video/v2.6/pro/text-to-video'}
+              onChange={(e) => setDraft({ ...draft, preferredVideoModel: e.target.value })}
+            >
+              <option value="fal-ai/kling-video/v2.6/pro/text-to-video">Kling 2.6 Pro (Chuyển động người siêu thật)</option>
+              <option value="fal-ai/veo3.1">Google Veo 3.1 (Điện ảnh + Âm thanh gốc)</option>
+              <option value="alibaba/wan-3.0/text-to-video">Wan 3.0 (Vật lý & Phong cảnh mượt)</option>
+              <option value="minimax/h3-max/text-to-video">MiniMax H3 Max (Tốc độ cao, sắc nét)</option>
+            </select>
           </div>
         </div>
 

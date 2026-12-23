@@ -44,6 +44,29 @@ export type AiVideoStyle =
 
 export type CameraMotion = 'zoom-in' | 'zoom-out' | 'pan-right' | 'orbit' | 'handheld';
 
+export type SpeedCurvePreset =
+  | 'none'
+  | 'montage'
+  | 'hero-time'
+  | 'bullet'
+  | 'jump-cut'
+  | 'flash-in'
+  | 'flash-out';
+
+export type ShotType = 'EWS' | 'WS' | 'MS' | 'CU' | 'ECU' | 'DRONE' | 'POV' | 'OTS';
+
+export type LightingMood =
+  | 'golden-hour'
+  | 'blue-hour'
+  | 'volumetric-fog'
+  | 'neon-rain'
+  | 'natural-day'
+  | 'studio-key';
+
+export type AiRenderMode = 'photoreal-cinema' | '2d-animation';
+
+export type VideoAiProvider = 'auto-free' | 'fal' | 'runway' | 'gemini-veo';
+
 export type EffectPreset =
   | 'none'
   | 'beat-shake'
@@ -73,6 +96,12 @@ export interface AiSceneData {
   prompt: string;
   sceneTitle: string;
   visualBrief?: string;
+  directorPrompt?: string;
+  shotType?: ShotType;
+  lensSpec?: string;
+  lighting?: LightingMood;
+  actionDesc?: string;
+  renderMode?: AiRenderMode;
   speakerName?: string;
   speakerVoiceId?: string;
   speakerGender?: 'female' | 'male' | 'child';
@@ -88,6 +117,8 @@ export interface AiSceneData {
   seed: number;
   referenceAssetId?: string;
   referenceMediaType?: 'image' | 'video';
+  keyframeCredit?: string;
+  generatedVideoUrl?: string;
   filmGrain?: number;
   letterbox?: boolean;
 }
@@ -162,6 +193,7 @@ export interface TimelineClip {
   duration: number; // duration on timeline in seconds
   trimStart: number; // source in-point in seconds
   speed: number; // 0.25..4
+  speedCurve?: SpeedCurvePreset;
   volume: number; // 0..2
   muted?: boolean;
   loop?: boolean; // loop audio smoothly for long 2-5 minute projects
@@ -202,6 +234,9 @@ export interface ApiSettings {
   openaiApiKey: string;
   elevenLabsApiKey: string;
   runwayApiKey: string;
+  falApiKey?: string;
+  preferredVideoProvider?: VideoAiProvider;
+  preferredVideoModel?: string;
 }
 
 export interface ProjectSnapshot {

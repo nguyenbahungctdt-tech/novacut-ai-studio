@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 import ttsHandler from './api/tts.ts';
 import translateHandler from './api/translate.ts';
 import youtubeHandler from './api/youtube.ts';
+import aiImageHandler from './api/ai-image.ts';
+import aiVideoHandler from './api/ai-video.ts';
 
 function dakkenApiDevPlugin(): Plugin {
   return {
@@ -16,6 +18,12 @@ function dakkenApiDevPlugin(): Plugin {
       });
       server.middlewares.use('/api/youtube', (req, res) => {
         void youtubeHandler(req, res);
+      });
+      server.middlewares.use('/api/ai-image', (req, res) => {
+        void aiImageHandler(req, res);
+      });
+      server.middlewares.use('/api/ai-video', (req, res) => {
+        void aiVideoHandler(req, res);
       });
     },
   };
