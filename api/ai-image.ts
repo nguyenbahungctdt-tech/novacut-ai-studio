@@ -95,6 +95,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const falApiKey = String(body.falApiKey || process.env.FAL_KEY || '').trim();
     const geminiApiKey = String(body.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
     const openaiApiKey = String(body.openaiApiKey || process.env.OPENAI_API_KEY || '').trim();
+    const apizApiKey = String(body.apizApiKey || process.env.APIZ_API_KEY || '').trim();
+    const apizImageModel = String(body.apizImageModel || 'gpt-image-2.6-sunburst').trim();
+    const customApiBaseUrl = String(body.customApiBaseUrl || '').trim().replace(/\/+$/, '');
+    const customApiKey = String(body.customApiKey || '').trim();
 
     if (!prompt && !searchQuery) {
       sendJson(res, 400, { error: 'Missing prompt' });
@@ -102,6 +106,50 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
 
     const dims = extractDimensions(aspectRatio);
+
+    // 0) APIZ (VNĐ / VietQR) or Custom OpenAI-compatible Gateway
+    if (apizApiKey || (customApiBaseUrl && customApiKey)) {
+      const base = apizApiKey ? 'https://api.apiz.vn' : customApiBaseUrl;
+      const v1 = base.endsWith('/v1') ? base : `${base}/v1`;
+      const token = apizApiKey || customApiKey;
+      try {
+        const gResp = await fetch(`${v1}/images/generations`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: apizImageModel,
+            prompt,
+            size: dims.runwaySize,
+            n: 1,
+          }),
+        });
+        if (gResp.ok) {
+          const data = (await gResp.json()) as { data?: { url?: string; b64_json?: string }[] };
+          const first = data?.data?.[0];
+          if (first?.url) {
+            sendJson(res, 200, {
+              imageUrl: first.url,
+              provider: apizApiKey ? 'apiz-image' : 'custom-image',
+              credit: apizApiKey ? `APIZ • ${apizImageModel}` : apizImageModel,
+            });
+            return;
+          }
+          if (first?.b64_json) {
+            sendJson(res, 200, {
+              imageUrl: `data:image/png;base64,${first.b64_json}`,
+              provider: apizApiKey ? 'apiz-image' : 'custom-image',
+              credit: apizApiKey ? `APIZ • ${apizImageModel}` : apizImageModel,
+            });
+            return;
+          }
+        }
+      } catch {
+        // fall through
+      }
+    }
 
     // 1) Fal.ai FLUX.1 Schnell / Dev photorealistic keyframe
     if (falApiKey) {

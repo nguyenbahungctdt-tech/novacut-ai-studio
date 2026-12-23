@@ -13,6 +13,10 @@ import {
   Camera,
   Wand2,
   Settings,
+  Copy,
+  ChevronDown,
+  ChevronRight,
+  ClipboardPaste,
 } from 'lucide-react';
 import type {
   AiRenderMode,
@@ -40,6 +44,7 @@ import {
   requestSceneStockVideo,
   type GeminiDirectorNotes,
 } from '../../utils/aiDirectorApi';
+import { DIRECTOR_PRESET_CATEGORIES } from '../../utils/directorPresets';
 import { getVoiceById, VOICE_CAST } from '../../utils/voiceCast';
 import { speakBrowserPreview } from '../../utils/ttsEngine';
 import { uid } from '../../utils/time';
@@ -48,6 +53,7 @@ interface AiVideoPanelProps {
   assets: MediaAsset[];
   aspectRatio: AspectRatio;
   apiSettings: ApiSettings;
+  onChangeAspectRatio?: (ratio: AspectRatio) => void;
   onUploadFiles: (files: FileList) => void;
   onOpenSettings?: () => void;
   onOpenGeminiConnect?: () => void;
@@ -122,6 +128,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
   assets,
   aspectRatio,
   apiSettings,
+  onChangeAspectRatio,
   onUploadFiles,
   onOpenSettings,
   onOpenGeminiConnect,
@@ -133,6 +140,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
   const [characterLock, setCharacterLock] = useState(
     'Young Vietnamese traveler in beige linen jacket, natural hair moving in the wind'
   );
+  const [openCategoryId, setOpenCategoryId] = useState<string>('travel');
   const [renderMode, setRenderMode] = useState<AiRenderMode>('photoreal-cinema');
   const [genre, setGenre] = useState<ScriptGenre>('travel-dialogue');
   const [style, setStyle] = useState<AiVideoStyle>('cinematic');
@@ -161,7 +169,48 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
 
   const visualAssets = assets.filter((a) => a.type === 'image' || a.type === 'video');
   const activeProvider = detectActiveVideoProvider(apiSettings);
-  const geminiConnected = Boolean(apiSettings.geminiApiKey?.trim());
+  const geminiConnected = Boolean(
+    apiSettings.apizApiKey?.trim() ||
+      apiSettings.geminiApiKey?.trim() ||
+      (apiSettings.customApiBaseUrl?.trim() && apiSettings.customApiKey?.trim())
+  );
+
+  const handlePasteImageFromClipboard = async () => {
+    try {
+      const items = await navigator.clipboard?.read?.();
+      if (!items) {
+        onNotify('Nhấn Ctrl+V sau khi copy ảnh để dán trực tiếp vào khung tham chiếu!');
+        return;
+      }
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const file = new File([blob], `dan-anh-${Date.now()}.png`, { type: imgType });
+          const dt = new DataTransfer();
+          dt.items.add(file);
+          onUploadFiles(dt.files);
+          onNotify('Đã dán ảnh tham chiếu từ clipboard!');
+          return;
+        }
+      }
+      onNotify('Chưa thấy ảnh trong clipboard — hãy copy 1 ảnh rồi bấm lại!');
+    } catch {
+      onNotify('Trình duyệt cần cấp quyền clipboard — bạn cũng có thể nhấn nút + Tải tệp.');
+    }
+  };
+
+  const handleCopyPromptForExternalAi = (target: 'gemini' | 'chatgpt') => {
+    const promptText = `## NHIỆM VỤ: ĐẠO DIỄN VIDEO AI CHUYÊN NGHIỆP (${aspectRatio} • ${formatMinutesLabel(duration)})
+Ý tưởng: ${idea.trim()}
+Khóa nhân vật đồng nhất: ${characterLock.trim() || 'Tự thiết kế nhân vật Việt Nam sống động'}
+Thể loại: ${genre} | Phong cách: ${style}
+Hãy suy nghĩ mạch truyện 3 hồi, viết Storyboard chi tiết bằng Tiếng Việt (gồm: Tiêu đề cảnh, Lời thoại tự nhiên, Cử động nhân vật, Cỡ cảnh DRONE/WS/MS/CU, Ánh sáng, Chuyển động máy quay) và kèm prompt Tiếng Anh chuẩn tạo video thật (Gemini Omni 1.2 Flash / Kling / Veo / Seedance) có âm thanh & lip-sync.`;
+    void navigator.clipboard?.writeText(promptText);
+    const url = target === 'chatgpt' ? 'https://chatgpt.com/' : 'https://gemini.google.com/';
+    window.open(url, '_blank', 'noopener,noreferrer');
+    onNotify(`Đã copy Prompt + Khóa nhân vật & mở ${target === 'chatgpt' ? 'ChatGPT' : 'Gemini'} — bấm Ctrl+V để gửi!`);
+  };
 
   const toggleSelectAsset = (id: string) => {
     setSelectedMediaIds((prev) =>
@@ -469,9 +518,13 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
             }}
           >
             <Sparkles size={12} />
-            {geminiConnected
+            {apiSettings.apizApiKey?.trim()
+              ? `APIZ VNĐ SẴN SÀNG (${apiSettings.preferredApizVideoModel || 'omni-1.2'})`
+              : apiSettings.geminiApiKey?.trim()
               ? `GEMINI ĐÃ KẾT NỐI (${apiSettings.preferredGeminiModel || 'gemini-helium'})`
-              : 'CHƯA ĐĂNG NHẬP GEMINI'}
+              : geminiConnected
+              ? 'CỔNG AI TÙY CHỈNH SẴN SÀNG'
+              : 'CHƯA KẾT NỐI API (DÙNG MIỄN PHÍ)'}
           </span>
           <div style={{ display: 'flex', gap: 4 }}>
             <a
@@ -483,7 +536,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
               style={{ fontSize: 10, padding: '2px 6px', color: '#7dd3fc', textDecoration: 'none' }}
               title="Mở Gemini Web (Helium / 4 Neon)"
             >
-              gemini.google.com ↗
+              Gemini ↗
             </a>
             {onOpenGeminiConnect && (
               <button
@@ -492,7 +545,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
                 style={{ fontSize: 10, padding: '2px 6px', color: '#38bdf8' }}
                 onClick={onOpenGeminiConnect}
               >
-                {geminiConnected ? 'Đổi' : 'Đăng nhập'}
+                {geminiConnected ? 'Đổi cổng' : 'Kết nối AI'}
               </button>
             )}
             {onOpenSettings && (
@@ -500,7 +553,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
                 className="btn btn-sm btn-ghost"
                 style={{ fontSize: 10, padding: '2px 5px', color: '#9ba4b5' }}
                 onClick={onOpenSettings}
-                title="Cấu hình thêm Kling / Runway / ElevenLabs"
+                title="Cấu hình thêm APIZ / Kling / Runway / Pexels"
               >
                 <Settings size={11} />
               </button>
@@ -510,7 +563,7 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         <div style={{ fontSize: 10.5, color: '#cbd5e1', lineHeight: 1.4 }}>
           {activeProvider.hasCloudMp4
             ? `Đang dùng: ${activeProvider.label}.`
-            : 'Kết nối Google Gemini (Helium / 4 Neon) để AI suy nghĩ kịch bản, tạo ảnh Imagen / Video Omni 1.2 Flash (có thoại) và dựng trọn bộ lên Timeline!'}
+            : 'Hỗ trợ 1 khóa APIZ trả bằng VNĐ (VietQR), Gemini chính hãng, hoặc dùng miễn phí (Stock Video + Hoạt cảnh sống).'}
         </div>
         <button
           id="btn-gemini-one-click"
@@ -520,8 +573,8 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         >
           <Sparkles size={12} />
           {geminiConnected
-            ? '1 Chạm: Gemini Helium/Neon → Video Hoàn Chỉnh'
-            : 'Đăng nhập Gemini để tạo Video hoàn chỉnh'}
+            ? '1 Chạm: AI Suy Nghĩ → Tạo Video Hoàn Chỉnh'
+            : 'Kết nối AI (APIZ VNĐ / Gemini) → Tạo Video'}
         </button>
       </div>
 
@@ -553,12 +606,84 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
         </button>
       </div>
 
-      {/* 1. Idea, Character Lock & AI Director Storyboard */}
+      {/* HAIPT-Style Collapsible Filmmaking Preset Accordion */}
+      <div className="panel-card" style={{ gap: 4, padding: 8 }}>
+        <div className="panel-card-title" style={{ marginBottom: 2 }}>
+          <span>Thư viện Mẫu Câu Lệnh Đạo Diễn</span>
+          <span style={{ fontSize: 9.5, color: '#00d4c8' }}>Chọn ghép nhanh</span>
+        </div>
+        {DIRECTOR_PRESET_CATEGORIES.map((cat) => {
+          const isOpen = openCategoryId === cat.id;
+          return (
+            <div key={cat.id} style={{ borderRadius: 6, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.08)' }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost btn-full"
+                style={{
+                  justifyContent: 'space-between',
+                  padding: '5px 8px',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  background: isOpen ? 'rgba(0,212,200,0.12)' : 'rgba(255,255,255,0.03)',
+                  color: isOpen ? '#00d4c8' : '#e2e8f0',
+                  borderRadius: 0,
+                }}
+                onClick={() => setOpenCategoryId(isOpen ? '' : cat.id)}
+              >
+                <span>{cat.title}</span>
+                {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              </button>
+              {isOpen && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: 6, background: 'rgba(10,14,22,0.65)' }}>
+                  {cat.items.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ fontSize: 9.5, padding: '3px 7px' }}
+                      onClick={() => {
+                        setIdea((prev) =>
+                          prev.includes(item.promptAppend)
+                            ? prev
+                            : `${prev.trim() ? `${prev.trim()}; ` : ''}${item.promptAppend}`
+                        );
+                        if (item.characterHint) setCharacterLock(item.characterHint);
+                        onNotify(`Đã chèn mẫu: ${item.label}`);
+                      }}
+                    >
+                      + {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 1. Idea, Ratio Pills, Character Lock & Dual Execution Actions */}
       <div className="panel-card">
         <div className="panel-card-title">
           <span>1. Kịch bản Đạo diễn & Khóa Nhân Vật</span>
           <span className="status-pill ai">2–5 Phút</span>
         </div>
+
+        {/* Aspect Ratio Quick Pills (like HAIPT AI STUDIO) */}
+        {onChangeAspectRatio && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+            {(['16:9', '9:16', '1:1', '4:5'] as AspectRatio[]).map((r) => (
+              <button
+                key={r}
+                type="button"
+                className={`btn btn-sm ${aspectRatio === r ? 'btn-primary' : ''}`}
+                style={{ fontSize: 10, padding: '3px 4px', justifyContent: 'center' }}
+                onClick={() => onChangeAspectRatio(r)}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        )}
 
         <textarea
           id="ai-video-prompt"
@@ -613,22 +738,45 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
           </select>
         </div>
 
+        {/* Dual Action Bridge inspired by HAIPT AI STUDIO */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+          <button
+            id="btn-copy-prompt-gemini"
+            type="button"
+            className="btn btn-sm btn-amber"
+            style={{ fontSize: 10, padding: '6px 5px', justifyContent: 'center' }}
+            onClick={() => handleCopyPromptForExternalAi('gemini')}
+          >
+            <Copy size={11} /> Prompt → Gemini ↗
+          </button>
+          <button
+            id="btn-copy-prompt-chatgpt"
+            type="button"
+            className="btn btn-sm"
+            style={{ fontSize: 10, padding: '6px 5px', justifyContent: 'center' }}
+            onClick={() => handleCopyPromptForExternalAi('chatgpt')}
+          >
+            <Copy size={11} /> Prompt → ChatGPT ↗
+          </button>
+        </div>
+
         <button
           id="btn-ai-write-script"
           className="btn btn-primary btn-full"
+          style={{ whiteSpace: 'normal', lineHeight: 1.25, textAlign: 'center', padding: '7px 10px' }}
           disabled={writingScript}
           onClick={handleWriteAiScript}
         >
           {writingScript ? (
             <>
-              <Loader2 size={14} /> Gemini đang suy nghĩ Storyboard...
+              <Loader2 size={14} /> AI đang suy nghĩ Storyboard...
             </>
           ) : (
             <>
               <FileText size={14} />{' '}
               {geminiConnected
-                ? 'Gemini Suy Nghĩ & Viết Storyboard (Đa góc máy)'
-                : 'Viết Storyboard Gợi Ý (Kết nối Gemini để sâu hơn)'}
+                ? 'AI Suy Nghĩ & Viết Storyboard'
+                : 'Viết Storyboard Theo Kịch Bản'}
             </>
           )}
         </button>
@@ -638,14 +786,27 @@ export const AiVideoPanel: React.FC<AiVideoPanelProps> = ({
       <div className="panel-card">
         <div className="panel-card-title">
           <span>2. Ảnh / Video Tham Chiếu ({selectedMediaIds.length})</span>
-          <button
-            id="ai-upload-media-btn"
-            className="btn btn-sm btn-primary"
-            style={{ padding: '2px 7px', fontSize: 10 }}
-            onClick={() => mediaInputRef.current?.click()}
-          >
-            <Upload size={11} /> + Tải tệp
-          </button>
+          <div style={{ display: 'flex', gap: 4 }}>
+            <button
+              id="ai-paste-media-btn"
+              type="button"
+              className="btn btn-sm"
+              style={{ padding: '2px 7px', fontSize: 10 }}
+              onClick={() => void handlePasteImageFromClipboard()}
+              title="Dán ảnh tham chiếu trực tiếp từ Clipboard (Ctrl+V)"
+            >
+              <ClipboardPaste size={11} /> Dán ảnh
+            </button>
+            <button
+              id="ai-upload-media-btn"
+              type="button"
+              className="btn btn-sm btn-primary"
+              style={{ padding: '2px 7px', fontSize: 10 }}
+              onClick={() => mediaInputRef.current?.click()}
+            >
+              <Upload size={11} /> + Tải tệp
+            </button>
+          </div>
           <input
             ref={mediaInputRef}
             type="file"

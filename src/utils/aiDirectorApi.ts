@@ -115,6 +115,10 @@ export async function requestSceneKeyframe(opts: {
         prompt: opts.prompt,
         searchQuery: opts.searchQuery,
         aspectRatio: opts.aspectRatio,
+        apizApiKey: opts.apiSettings.apizApiKey || '',
+        apizImageModel: opts.apiSettings.preferredApizImageModel || 'gpt-image-2.6-sunburst',
+        customApiBaseUrl: opts.apiSettings.customApiBaseUrl || '',
+        customApiKey: opts.apiSettings.customApiKey || '',
         falApiKey: opts.apiSettings.falApiKey || '',
         geminiApiKey: opts.apiSettings.geminiApiKey || '',
         openaiApiKey: opts.apiSettings.openaiApiKey || '',
@@ -184,10 +188,17 @@ export async function requestSceneStockVideo(opts: {
 }
 
 export function detectActiveVideoProvider(apiSettings: ApiSettings): {
-  provider: 'fal' | 'runway' | 'gemini-veo' | 'auto-free';
+  provider: 'apiz' | 'custom' | 'fal' | 'runway' | 'gemini-veo' | 'auto-free';
   label: string;
   hasCloudMp4: boolean;
 } {
+  if (apiSettings.apizApiKey?.trim() && (apiSettings.preferredGateway === 'apiz' || !apiSettings.preferredGateway)) {
+    const m = apiSettings.preferredApizVideoModel || 'gemini-omni-1.2-flash';
+    return { provider: 'apiz', label: `APIZ VNĐ • ${m}`, hasCloudMp4: true };
+  }
+  if (apiSettings.customApiBaseUrl?.trim() && apiSettings.customApiKey?.trim() && apiSettings.preferredGateway === 'custom') {
+    return { provider: 'custom', label: `Custom Gateway • ${apiSettings.preferredApizVideoModel || 'video'}`, hasCloudMp4: true };
+  }
   if (apiSettings.falApiKey?.trim()) {
     const m = apiSettings.preferredVideoModel || '';
     const modelName = m.includes('veo3.1')
@@ -205,6 +216,10 @@ export function detectActiveVideoProvider(apiSettings: ApiSettings): {
   if (apiSettings.geminiApiKey?.trim()) {
     return { provider: 'gemini-veo', label: 'Gemini Omni 1.2 Flash / Veo (MP4 thật)', hasCloudMp4: true };
   }
+  if (apiSettings.apizApiKey?.trim()) {
+    const m = apiSettings.preferredApizVideoModel || 'gemini-omni-1.2-flash';
+    return { provider: 'apiz', label: `APIZ VNĐ • ${m}`, hasCloudMp4: true };
+  }
   if (apiSettings.pexelsApiKey?.trim() || apiSettings.pixabayApiKey?.trim()) {
     return {
       provider: 'auto-free',
@@ -220,7 +235,7 @@ export function detectActiveVideoProvider(apiSettings: ApiSettings): {
 }
 
 /**
- * Submits & polls a real generative AI video job (Kling / Veo 3.1 / Runway Gen-4 / Wan 3.0 / MiniMax H3).
+ * Submits & polls a real generative AI video job (APIZ VNĐ / Custom / Kling / Veo 3.1 / Runway Gen-4 / Wan 3.0 / MiniMax H3).
  */
 export async function requestRealCloudVideo(opts: {
   prompt: string;
@@ -232,8 +247,13 @@ export async function requestRealCloudVideo(opts: {
 }): Promise<{ videoUrl: string; providerLabel: string }> {
   const detected = detectActiveVideoProvider(opts.apiSettings);
   if (!detected.hasCloudMp4) {
-    throw new Error('Chưa nhập API Key video AI (Fal.ai / Runway / Gemini) trong Cài đặt AI.');
+    throw new Error('Chưa nhập API Key video AI (APIZ VNĐ / Gemini / Fal.ai / Runway) trong Kết nối AI.');
   }
+
+  const chosenModel =
+    detected.provider === 'apiz' || detected.provider === 'custom'
+      ? opts.apiSettings.preferredApizVideoModel || 'gemini-omni-1.2-flash'
+      : opts.apiSettings.preferredVideoModel;
 
   opts.onStatus?.(`Đang gửi lệnh render đến ${detected.label}...`);
   const submitResp = await fetch('/api/ai-video', {
@@ -242,11 +262,14 @@ export async function requestRealCloudVideo(opts: {
     body: JSON.stringify({
       action: 'submit',
       provider: detected.provider,
-      model: opts.apiSettings.preferredVideoModel,
+      model: chosenModel,
       prompt: opts.prompt,
       imageUrl: opts.imageUrl,
       aspectRatio: opts.aspectRatio,
       duration: opts.duration,
+      apizApiKey: opts.apiSettings.apizApiKey || '',
+      customApiBaseUrl: opts.apiSettings.customApiBaseUrl || '',
+      customApiKey: opts.apiSettings.customApiKey || '',
       falApiKey: opts.apiSettings.falApiKey || '',
       runwayApiKey: opts.apiSettings.runwayApiKey || '',
       geminiApiKey: opts.apiSettings.geminiApiKey || '',
@@ -280,6 +303,9 @@ export async function requestRealCloudVideo(opts: {
         requestId: submitData.requestId,
         statusUrl: submitData.statusUrl,
         responseUrl: submitData.responseUrl,
+        apizApiKey: opts.apiSettings.apizApiKey || '',
+        customApiBaseUrl: opts.apiSettings.customApiBaseUrl || '',
+        customApiKey: opts.apiSettings.customApiKey || '',
         falApiKey: opts.apiSettings.falApiKey || '',
         runwayApiKey: opts.apiSettings.runwayApiKey || '',
         geminiApiKey: opts.apiSettings.geminiApiKey || '',
@@ -337,15 +363,34 @@ export async function requestGeminiThinkingScript(opts: {
   castIds: string[];
   apiSettings: ApiSettings;
 }): Promise<GeminiScriptResult | null> {
-  if (!opts.apiSettings.geminiApiKey?.trim()) return null;
+  const useApiz =
+    Boolean(opts.apiSettings.apizApiKey?.trim()) &&
+    (opts.apiSettings.preferredGateway === 'apiz' || !opts.apiSettings.geminiApiKey?.trim());
+  const useCustom =
+    Boolean(opts.apiSettings.customApiBaseUrl?.trim() && opts.apiSettings.customApiKey?.trim()) &&
+    opts.apiSettings.preferredGateway === 'custom';
+  const useGemini = Boolean(opts.apiSettings.geminiApiKey?.trim()) && !useApiz && !useCustom;
+
+  if (!useApiz && !useCustom && !useGemini) return null;
+
+  const gateway = useApiz ? 'apiz' : useCustom ? 'custom' : 'gemini';
+  const model =
+    useApiz || useCustom
+      ? opts.apiSettings.preferredApizScriptModel || 'gemini-4-neon'
+      : opts.apiSettings.preferredGeminiModel || 'gemini-helium';
+
   try {
     const resp = await fetch('/api/gemini-script', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'script',
-        geminiApiKey: opts.apiSettings.geminiApiKey.trim(),
-        model: opts.apiSettings.preferredGeminiModel || 'gemini-helium',
+        gateway,
+        apizApiKey: opts.apiSettings.apizApiKey?.trim() || '',
+        customApiBaseUrl: opts.apiSettings.customApiBaseUrl?.trim() || '',
+        customApiKey: opts.apiSettings.customApiKey?.trim() || '',
+        geminiApiKey: opts.apiSettings.geminiApiKey?.trim() || '',
+        model,
         thinkingLevel: opts.apiSettings.preferredGeminiThinkingLevel || 'HIGH',
         idea: opts.idea,
         genre: opts.genre,
@@ -366,7 +411,7 @@ export async function requestGeminiThinkingScript(opts: {
     if (!Array.isArray(data.scenes) || data.scenes.length < 2) return null;
     return {
       notes: {
-        modelUsed: data.modelUsed || opts.apiSettings.preferredGeminiModel || 'gemini-2.5-flash',
+        modelUsed: data.modelUsed || model,
         thoughtSummary: data.thoughtSummary || data.directorNotes?.reasoning || '',
         reasoning: data.directorNotes?.reasoning || '',
         coreTheme: data.directorNotes?.coreTheme || '',

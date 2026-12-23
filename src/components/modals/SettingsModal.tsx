@@ -52,9 +52,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="field-group">
+            <label className="field-label" htmlFor="key-apiz">
+              <span>APIZ API Key (VNĐ / VietQR — 1 khóa đa mô hình)</span>
+              <span style={{ color: '#f59e0b' }}>Từ 60đ/ảnh • 600đ/s video</span>
+            </label>
+            <input
+              id="key-apiz"
+              type="password"
+              className="input-box"
+              placeholder="sk-... (lấy tại api.apiz.vn)"
+              value={draft.apizApiKey || ''}
+              onChange={(e) => setDraft({ ...draft, apizApiKey: e.target.value })}
+            />
+          </div>
+
+          <div className="field-group">
             <label className="field-label" htmlFor="key-gemini">
               <span>Google Gemini API Key</span>
-              <span style={{ color: '#00d4c8' }}>Dịch phụ đề siêu chuẩn</span>
+              <span style={{ color: '#00d4c8' }}>Helium • 4 Neon • Omni 1.2 Flash</span>
             </label>
             <input
               id="key-gemini"

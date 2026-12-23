@@ -72,13 +72,156 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   try {
     const body = await readJsonBody(req);
     const action = String(body.action || 'script');
-    const apiKey = String(body.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
-    const requestedModel = String(body.model || 'gemini-helium').trim();
+    const gateway = String(body.gateway || 'gemini').trim(); // 'apiz' | 'custom' | 'gemini'
+    const apiBaseUrl = String(
+      gateway === 'apiz'
+        ? 'https://api.apiz.vn'
+        : body.apiBaseUrl || process.env.CUSTOM_API_BASE_URL || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    const apiKey = String(
+      gateway === 'apiz'
+        ? body.apizApiKey || body.apiKey || process.env.APIZ_API_KEY || ''
+        : gateway === 'custom'
+        ? body.customApiKey || body.apiKey || ''
+        : body.geminiApiKey || process.env.GEMINI_API_KEY || ''
+    ).trim();
+    const requestedModel = String(
+      body.model || (gateway === 'apiz' ? 'gemini-4-neon' : 'gemini-helium')
+    ).trim();
     const requestedThinkingLevel = String(body.thinkingLevel || 'HIGH').toUpperCase();
 
     if (!apiKey) {
       sendJson(res, 400, {
-        error: 'Chưa kết nối Gemini API Key. Hãy bấm "Đăng nhập Gemini" để kết nối 1 chạm!',
+        error:
+          gateway === 'apiz'
+            ? 'Chưa nhập khóa APIZ (VNĐ / VietQR). Hãy mở mục Kết nối AI để dán khóa.'
+            : 'Chưa kết nối API Key. Hãy bấm "Kết nối AI" ở thanh trên cùng.',
+      });
+      return;
+    }
+
+    // === OPENAI-COMPATIBLE GATEWAY (APIZ VNĐ / Custom Base URL) ===
+    if (gateway === 'apiz' || gateway === 'custom') {
+      if (!apiBaseUrl) {
+        sendJson(res, 400, { error: 'Thiếu Base URL cho cổng API tùy chỉnh.' });
+        return;
+      }
+      const v1 = apiBaseUrl.endsWith('/v1') ? apiBaseUrl : `${apiBaseUrl}/v1`;
+      if (action === 'ping') {
+        const mResp = await fetch(`${v1}/models`, {
+          headers: { Authorization: `Bearer ${apiKey}` },
+        });
+        const mData = (await mResp.json()) as {
+          data?: { id?: string }[];
+          error?: { message?: string };
+        };
+        if (!mResp.ok) {
+          sendJson(res, mResp.status, {
+            ok: false,
+            error: mData?.error?.message || `Không xác thực được khóa trên ${apiBaseUrl}.`,
+          });
+          return;
+        }
+        const ids = (mData.data || []).map((m) => String(m.id || ''));
+        sendJson(res, 200, {
+          ok: true,
+          gateway,
+          availableModels: ids.slice(0, 30),
+          hasHelium: ids.some((n) => /helium/i.test(n)),
+          hasNeon: ids.some((n) => /neon/i.test(n)),
+          hasOmni: ids.some((n) => /omni|video|minimax-h3|wan3|seedance/i.test(n)),
+          hasVeo: ids.some((n) => /omni|veo|video|seedance|wan3|minimax-h3/i.test(n)),
+          hasImagen: ids.some((n) => /image|banana|midjourney|seedream/i.test(n)),
+        });
+        return;
+      }
+
+      // Script generation via OpenAI-compatible /v1/chat/completions
+      const idea = String(body.idea || '').trim();
+      const genre = String(body.genre || 'travel-dialogue');
+      const totalDuration = Math.max(15, Math.min(300, Number(body.totalDuration || 120)));
+      const sceneCount = Math.max(2, Math.min(12, Number(body.sceneCount || 6)));
+      const style = String(body.style || 'cinematic');
+      const characterLock = String(body.characterLock || '').trim();
+      const castIds = Array.isArray(body.castIds)
+        ? body.castIds.map(String)
+        : ['mc-nu-nam', 'mc-nam-nam', 'mc-nu-bac', 'chuyen-gia'];
+
+      const gwPrompt = `Bạn là Đạo diễn Điện ảnh AI & Biên kịch trưởng chuyên nghiệp.
+Hãy phân tích sâu ý tưởng "${idea}" (thể loại: ${genre}, phong cách: ${style}, ${totalDuration}s, đúng ${sceneCount} phân cảnh).
+Khóa nhân vật gợi ý: ${characterLock || 'tự thiết kế nhân vật Việt Nam sống động, đồng nhất ngoại hình & trang phục'}.
+Phân bổ giọng nói luân phiên từ: ${castIds.join(', ')}.
+BẮT BUỘC trả về JSON thuần đúng cấu trúc:
+{
+  "directorNotes": {
+    "reasoning": "Phân tích mạch truyện 3 hồi, bối cảnh & nhịp điệu máy quay",
+    "coreTheme": "Chủ đề chính",
+    "emotionalArc": "Cảm xúc mở đầu -> cao trào -> kết",
+    "characterSheet": "Detailed consistent English character sheet description",
+    "musicMood": "Gợi ý nhạc nền",
+    "colorGrade": "Tông màu điện ảnh"
+  },
+  "scenes": [
+    {
+      "title": "Tên cảnh ngắn",
+      "speakerVoiceId": "một trong castIds",
+      "dialogue": "Lời thoại Tiếng Việt tự nhiên 14-26 từ",
+      "actionDesc": "Hành động cụ thể của nhân vật & môi trường",
+      "shotType": "DRONE | EWS | WS | MS | CU | ECU | POV | OTS",
+      "lensSpec": "24mm f/1.8 Anamorphic",
+      "lighting": "golden-hour | blue-hour | volumetric-fog | neon-rain | natural-day | studio-key",
+      "camera": "zoom-in | zoom-out | pan-right | orbit | handheld",
+      "environment": "mountain-mist | sunrise-bay | forest-waterfall | cafe-food | studio-podcast | golden-city | neon-night | starlight-ridge | ocean-waves | forest-light",
+      "visualPromptEn": "Photorealistic English video prompt with characterSheet, physical motion, setting, camera rig, lighting, native sound cues"
+    }
+  ]
+}`;
+
+      const cResp = await fetch(`${v1}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: requestedModel,
+          messages: [{ role: 'user', content: gwPrompt }],
+          response_format: { type: 'json_object' },
+        }),
+      });
+      const cJson = (await cResp.json()) as {
+        choices?: { message?: { content?: string; reasoning_content?: string } }[];
+        error?: { message?: string };
+      };
+      if (!cResp.ok) {
+        sendJson(res, cResp.status || 502, {
+          error: cJson?.error?.message || `Lỗi gọi cổng ${gateway} (${requestedModel}).`,
+        });
+        return;
+      }
+      const rawContent = String(cJson?.choices?.[0]?.message?.content || '').trim();
+      const thoughts = String(cJson?.choices?.[0]?.message?.reasoning_content || '').trim();
+      let parsed: { directorNotes?: Record<string, string>; scenes?: unknown[] } | null = null;
+      try {
+        parsed = JSON.parse(cleanJsonString(rawContent)) as {
+          directorNotes?: Record<string, string>;
+          scenes?: unknown[];
+        };
+      } catch {
+        parsed = null;
+      }
+      if (!parsed || !Array.isArray(parsed.scenes) || parsed.scenes.length < 2) {
+        sendJson(res, 502, { error: 'Model chưa trả đúng JSON Storyboard — vui lòng thử lại.' });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        modelUsed: `${gateway.toUpperCase()} • ${requestedModel}`,
+        thoughtSummary: thoughts || parsed.directorNotes?.reasoning || '',
+        directorNotes: parsed.directorNotes || {},
+        scenes: parsed.scenes,
       });
       return;
     }
