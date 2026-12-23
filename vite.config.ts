@@ -5,6 +5,7 @@ import translateHandler from './api/translate.ts';
 import youtubeHandler from './api/youtube.ts';
 import aiImageHandler from './api/ai-image.ts';
 import aiVideoHandler from './api/ai-video.ts';
+import geminiScriptHandler from './api/gemini-script.ts';
 
 function dakkenApiDevPlugin(): Plugin {
   return {
@@ -24,6 +25,9 @@ function dakkenApiDevPlugin(): Plugin {
       });
       server.middlewares.use('/api/ai-video', (req, res) => {
         void aiVideoHandler(req, res);
+      });
+      server.middlewares.use('/api/gemini-script', (req, res) => {
+        void geminiScriptHandler(req, res);
       });
     },
   };
