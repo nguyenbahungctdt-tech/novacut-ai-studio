@@ -133,6 +133,56 @@ export async function requestSceneKeyframe(opts: {
   }
 }
 
+export interface StockVideoResult {
+  videoUrl: string | null;
+  posterUrl?: string;
+  duration?: number;
+  provider: string;
+  credit: string;
+}
+
+/**
+ * Calls serverless /api/ai-stock-video (Pexels HD MP4 -> Pixabay CC0 MP4 -> Wikimedia Commons WebM/MP4).
+ * Never returns still images!
+ */
+export async function requestSceneStockVideo(opts: {
+  searchQuery: string;
+  fallbackQuery?: string;
+  aspectRatio: AspectRatio;
+  apiSettings: ApiSettings;
+}): Promise<StockVideoResult> {
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 14000);
+    const resp = await fetch('/api/ai-stock-video', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        searchQuery: opts.searchQuery,
+        fallbackQuery: opts.fallbackQuery || 'Vietnam nature landscape',
+        aspectRatio: opts.aspectRatio,
+        pexelsApiKey: opts.apiSettings.pexelsApiKey || '',
+        pixabayApiKey: opts.apiSettings.pixabayApiKey || '',
+      }),
+    });
+    window.clearTimeout(timer);
+    if (!resp.ok) {
+      return { videoUrl: null, provider: 'living-animation', credit: 'Dakken Living Engine' };
+    }
+    const data = (await resp.json()) as StockVideoResult;
+    return {
+      videoUrl: data.videoUrl || null,
+      posterUrl: data.posterUrl,
+      duration: data.duration,
+      provider: data.provider || 'living-animation',
+      credit: data.credit || 'Dakken Living Engine',
+    };
+  } catch {
+    return { videoUrl: null, provider: 'living-animation', credit: 'Dakken Living Engine' };
+  }
+}
+
 export function detectActiveVideoProvider(apiSettings: ApiSettings): {
   provider: 'fal' | 'runway' | 'gemini-veo' | 'auto-free';
   label: string;
@@ -153,11 +203,18 @@ export function detectActiveVideoProvider(apiSettings: ApiSettings): {
     return { provider: 'runway', label: 'Runway Gen-4 Turbo (MP4 thật)', hasCloudMp4: true };
   }
   if (apiSettings.geminiApiKey?.trim()) {
-    return { provider: 'gemini-veo', label: 'Google Gemini Veo (MP4 thật)', hasCloudMp4: true };
+    return { provider: 'gemini-veo', label: 'Gemini Omni 1.2 Flash / Veo (MP4 thật)', hasCloudMp4: true };
+  }
+  if (apiSettings.pexelsApiKey?.trim() || apiSettings.pixabayApiKey?.trim()) {
+    return {
+      provider: 'auto-free',
+      label: 'Video Chuyển Động Thật (Pexels / Pixabay HD MP4 + Hoạt cảnh)',
+      hasCloudMp4: false,
+    };
   }
   return {
     provider: 'auto-free',
-    label: 'Đạo diễn 2.5D Chân thực (Ảnh thật + Camera Rig + Vật lý)',
+    label: 'Video Chuyển Động (Stock WebM/MP4 + Hoạt cảnh Nhân vật 2D)',
     hasCloudMp4: false,
   };
 }

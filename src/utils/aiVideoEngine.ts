@@ -7,6 +7,7 @@ import {
   type ApiSettings,
   type AspectRatio,
   type CameraMotion,
+  type CharacterAction,
   type LightingMood,
   type MediaAsset,
   type SceneEnvironment,
@@ -20,9 +21,10 @@ import {
   buildDirectorPrompt,
   getEnvironmentStockQuery,
   requestGeminiThinkingScript,
-  requestSceneKeyframe,
+  requestSceneStockVideo,
   type GeminiDirectorNotes,
 } from './aiDirectorApi';
+import { inferCharacterAction, renderLivingSceneFrame } from '../engine/livingSceneEngine';
 
 export type ScriptGenre =
   | 'travel-dialogue'
@@ -39,6 +41,7 @@ export interface EditableScriptScene {
   dialogue: string;
   visualBrief: string;
   actionDesc?: string;
+  characterAction?: CharacterAction;
   directorPrompt?: string;
   shotType?: ShotType;
   lensSpec?: string;
@@ -52,6 +55,7 @@ export interface EditableScriptScene {
   attachedAssetId?: string;
   generatedImageUrl?: string;
   generatedVideoUrl?: string;
+  videoSourceKind?: 'ai-mp4' | 'stock-video' | 'living-animation' | 'upload-video' | 'upload-image';
   keyframeCredit?: string;
 }
 
@@ -120,252 +124,7 @@ export function inferEnvironmentFromText(text: string, fallbackIndex: number): S
   return cycle[fallbackIndex % cycle.length];
 }
 
-function getCharacterAppearance(voiceId?: string, gender?: 'female' | 'male' | 'child') {
-  const id = voiceId || 'mc-nu-bac';
-  const paletteMap: Record<
-    string,
-    {
-      skin: string;
-      skinShadow: string;
-      hair: string;
-      outfit: string;
-      outfitAccent: string;
-      hasGlasses?: boolean;
-      hairStyle: 'long' | 'bob' | 'short' | 'silver' | 'cap';
-    }
-  > = {
-    'mc-nu-bac': { skin: '#f5cfa8', skinShadow: '#d9a77c', hair: '#1d181a', outfit: '#0e7490', outfitAccent: '#00d4c8', hairStyle: 'long' },
-    'mc-nam-bac': { skin: '#ecc098', skinShadow: '#c9976c', hair: '#1b1d24', outfit: '#1e293b', outfitAccent: '#f59e0b', hairStyle: 'short' },
-    'mc-nu-nam': { skin: '#f7d3b0', skinShadow: '#dba87d', hair: '#3b2417', outfit: '#be123c', outfitAccent: '#fda4af', hairStyle: 'bob' },
-    'mc-nam-nam': { skin: '#e8b990', skinShadow: '#c79367', hair: '#18181b', outfit: '#0369a1', outfitAccent: '#38bdf8', hairStyle: 'short' },
-    'chuyen-gia': { skin: '#e6ba95', skinShadow: '#c4946d', hair: '#27272a', outfit: '#064e3b', outfitAccent: '#10b981', hasGlasses: true, hairStyle: 'short' },
-    'tiktok-trend': { skin: '#fae0c3', skinShadow: '#dfb48a', hair: '#5c2d16', outfit: '#e11d48', outfitAccent: '#fde047', hairStyle: 'bob' },
-    'ke-chuyen': { skin: '#dfb18c', skinShadow: '#b88964', hair: '#cbd5e1', outfit: '#78350f', outfitAccent: '#f59e0b', hasGlasses: true, hairStyle: 'silver' },
-    'thieu-nhi': { skin: '#f8d8ba', skinShadow: '#d9ae89', hair: '#1e1b18', outfit: '#d97706', outfitAccent: '#fde047', hairStyle: 'cap' },
-    'en-alex': { skin: '#f2c8a4', skinShadow: '#cfa078', hair: '#452b18', outfit: '#1e3a8a', outfitAccent: '#60a5fa', hairStyle: 'short' },
-    'en-emma': { skin: '#f8d5b8', skinShadow: '#d6aa87', hair: '#7c4a1d', outfit: '#0f766e', outfitAccent: '#2dd4bf', hairStyle: 'long' },
-  };
-  if (paletteMap[id]) return paletteMap[id];
-  return gender === 'male' ? paletteMap['mc-nam-bac'] : gender === 'child' ? paletteMap['thieu-nhi'] : paletteMap['mc-nu-bac'];
-}
-
-/**
- * Draws a rich, cinematic animated character with breathing motion, blinking eyes,
- * real lip-sync mouth movement when speaking, rim lighting, and distinct outfit/hair/accessories.
- */
-function drawAnimatedCharacter(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  baseY: number,
-  scale: number,
-  voiceId: string | undefined,
-  gender: 'female' | 'male' | 'child' | undefined,
-  t: number,
-  isSpeaking: boolean,
-  facing: 1 | -1
-) {
-  const look = getCharacterAppearance(voiceId, gender);
-  const breatheY = Math.sin(t * 2.2) * 3.5;
-  const headTilt = isSpeaking ? Math.sin(t * 3.4) * 0.045 : Math.sin(t * 1.1) * 0.02;
-  const blink = (t % 3.8) > 3.66;
-  const mouthOpen = isSpeaking ? Math.max(0.08, Math.abs(Math.sin(t * 13.5) * Math.cos(t * 5.2))) : 0.05;
-  const sizeMul = gender === 'child' ? 0.82 : 1;
-
-  ctx.save();
-  ctx.translate(x, baseY + breatheY);
-  ctx.scale(scale * sizeMul * facing, scale * sizeMul);
-
-  // Soft cinematic ground/depth shadow halo behind character
-  const rimGrad = ctx.createRadialGradient(0, -140, 20, 0, -140, 170);
-  rimGrad.addColorStop(0, `${look.outfitAccent}35`);
-  rimGrad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = rimGrad;
-  ctx.beginPath();
-  ctx.arc(0, -140, 170, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Back hair layer for long/bob hairstyles
-  if (look.hairStyle === 'long' || look.hairStyle === 'bob') {
-    ctx.fillStyle = look.hair;
-    ctx.beginPath();
-    const hairLen = look.hairStyle === 'long' ? -55 : -115;
-    ctx.ellipse(0, -165, 58, 72, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.roundRect(-56, -185, 112, Math.abs(hairLen - -185), 28);
-    ctx.fill();
-  }
-
-  // Torso / Jacket / Outfit with gradient lighting
-  const bodyGrad = ctx.createLinearGradient(-75, -135, 75, 40);
-  bodyGrad.addColorStop(0, look.outfit);
-  bodyGrad.addColorStop(1, '#0d1117');
-  ctx.fillStyle = bodyGrad;
-  ctx.beginPath();
-  ctx.moveTo(-78, 30);
-  ctx.quadraticCurveTo(-74, -95, -42, -124);
-  ctx.lineTo(42, -124);
-  ctx.quadraticCurveTo(74, -95, 78, 30);
-  ctx.closePath();
-  ctx.fill();
-
-  // Rim light edge on shoulder
-  ctx.strokeStyle = `${look.outfitAccent}88`;
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  // Shirt collar / scarf accent
-  ctx.fillStyle = look.outfitAccent;
-  ctx.beginPath();
-  ctx.moveTo(-24, -124);
-  ctx.lineTo(0, -86);
-  ctx.lineTo(24, -124);
-  ctx.closePath();
-  ctx.fill();
-
-  // Subtle speaking hand gesture
-  if (isSpeaking) {
-    const waveY = -52 + Math.sin(t * 4.5) * 10;
-    const waveX = 56 + Math.cos(t * 3.1) * 6;
-    ctx.fillStyle = look.outfit;
-    ctx.beginPath();
-    ctx.ellipse(waveX - 6, waveY + 20, 16, 30, -0.35, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = look.skin;
-    ctx.beginPath();
-    ctx.arc(waveX + 4, waveY - 2, 13, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Neck
-  ctx.fillStyle = look.skinShadow;
-  ctx.beginPath();
-  ctx.roundRect(-16, -152, 32, 34, 10);
-  ctx.fill();
-
-  // Head group with subtle tilt
-  ctx.save();
-  ctx.translate(0, -188);
-  ctx.rotate(headTilt);
-
-  // Ears
-  ctx.fillStyle = look.skinShadow;
-  ctx.beginPath();
-  ctx.arc(-44, 2, 9, 0, Math.PI * 2);
-  ctx.arc(44, 2, 9, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Face oval with soft 3D shading
-  const faceGrad = ctx.createRadialGradient(-12, -10, 6, 0, 0, 56);
-  faceGrad.addColorStop(0, look.skin);
-  faceGrad.addColorStop(1, look.skinShadow);
-  ctx.fillStyle = faceGrad;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 44, 52, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Soft blush cheeks
-  ctx.fillStyle = 'rgba(244, 114, 128, 0.18)';
-  ctx.beginPath();
-  ctx.ellipse(-22, 12, 9, 5, 0, 0, Math.PI * 2);
-  ctx.ellipse(22, 12, 9, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Eyebrows
-  ctx.strokeStyle = look.hair;
-  ctx.lineWidth = 3.2;
-  ctx.lineCap = 'round';
-  const browLift = isSpeaking ? -2 * mouthOpen : 0;
-  ctx.beginPath();
-  ctx.moveTo(-26, -17 + browLift);
-  ctx.quadraticCurveTo(-17, -21 + browLift, -8, -17 + browLift);
-  ctx.moveTo(8, -17 + browLift);
-  ctx.quadraticCurveTo(17, -21 + browLift, 26, -17 + browLift);
-  ctx.stroke();
-
-  // Eyes (blinking!)
-  if (blink) {
-    ctx.strokeStyle = '#18181b';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(-24, -4);
-    ctx.lineTo(-10, -4);
-    ctx.moveTo(10, -4);
-    ctx.lineTo(24, -4);
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.ellipse(-17, -4, 8, 6, 0, 0, Math.PI * 2);
-    ctx.ellipse(17, -4, 8, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#18181b';
-    ctx.beginPath();
-    ctx.arc(-16, -4, 4.2, 0, Math.PI * 2);
-    ctx.arc(18, -4, 4.2, 0, Math.PI * 2);
-    ctx.fill();
-    // Eye sparkle
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(-14.5, -5.5, 1.6, 0, Math.PI * 2);
-    ctx.arc(19.5, -5.5, 1.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Optional glasses for Expert / Storyteller
-  if (look.hasGlasses) {
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 2.2;
-    ctx.strokeRect(-29, -12, 23, 15);
-    ctx.strokeRect(6, -12, 23, 15);
-    ctx.beginPath();
-    ctx.moveTo(-6, -5);
-    ctx.lineTo(6, -5);
-    ctx.stroke();
-  }
-
-  // Nose
-  ctx.strokeStyle = 'rgba(130, 82, 50, 0.45)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(1, -2);
-  ctx.lineTo(4, 10);
-  ctx.lineTo(-1, 12);
-  ctx.stroke();
-
-  // Animated Lip-Sync Mouth!
-  ctx.fillStyle = '#8b2635';
-  ctx.beginPath();
-  const mouthH = 2.5 + mouthOpen * 11;
-  ctx.ellipse(0, 24, 12, mouthH, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (mouthOpen > 0.35) {
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(-7, 24 - mouthH + 1, 14, 3);
-  }
-
-  // Front hair / bangs / cap
-  ctx.fillStyle = look.hair;
-  ctx.beginPath();
-  ctx.arc(0, -14, 47, Math.PI * 1.04, Math.PI * 1.96);
-  ctx.quadraticCurveTo(22, -32, 0, -28);
-  ctx.quadraticCurveTo(-24, -22, -46, -14);
-  ctx.closePath();
-  ctx.fill();
-
-  if (look.hairStyle === 'cap') {
-    ctx.fillStyle = look.outfit;
-    ctx.beginPath();
-    ctx.arc(0, -18, 48, Math.PI, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = look.outfitAccent;
-    ctx.fillRect(-46, -24, 96, 8);
-  }
-
-  ctx.restore(); // end head
-  ctx.restore();
-}
-
+// Legacy bust renderer moved to src/engine/livingSceneEngine.ts
 function getScenePalette(style: AiVideoStyle, env: SceneEnvironment) {
   if (style === 'cyberpunk' || env === 'neon-night') {
     return {
@@ -798,62 +557,25 @@ export function renderAiSceneFrame(
 
   ctx.restore(); // end camera rig
 
-  // === RENDER OPTIONAL 2D CHARACTERS ONLY IN '2d-animation' MODE ===
-  const isPhotoreal = scene.renderMode !== '2d-animation';
+  // === LIVING ANIMATED CINEMA & HYBRID OVERLAY (Full-body articulated characters + props + moving scenery!) ===
+  const hasRealVideoBackdrop = Boolean(refMedia && refMedia instanceof HTMLVideoElement && refMedia.videoWidth > 0);
+  const isLivingMode =
+    scene.renderMode === '2d-animation' ||
+    scene.renderMode === 'hybrid-overlay' ||
+    (!hasValidRef && scene.videoSourceKind !== 'upload-image');
+  const isPhotoreal = scene.renderMode !== '2d-animation' && !isLivingMode;
   const speakingNow = progress > 0.04 && progress < 0.94;
 
-  if (!isPhotoreal && scene.showCharacter !== false && scene.speakerName) {
-    const charScale = Math.min(W, H) / 720;
-    const pose = scene.characterPose || (scene.sceneIndex % 2 === 0 ? 'host-left' : 'host-right');
-
-    if (pose === 'duo-dialogue') {
-      drawAnimatedCharacter(
-        ctx,
-        W * 0.74,
-        H * 0.94,
-        charScale * 0.88,
-        scene.speakerGender === 'male' ? 'mc-nu-nam' : 'mc-nam-nam',
-        scene.speakerGender === 'male' ? 'female' : 'male',
-        t + 1.2,
-        false,
-        -1
-      );
-      drawAnimatedCharacter(
-        ctx,
-        W * 0.26,
-        H * 0.96,
-        charScale * 1.0,
-        scene.speakerVoiceId,
-        scene.speakerGender,
-        t,
-        speakingNow,
-        1
-      );
-    } else if (pose === 'host-right') {
-      drawAnimatedCharacter(
-        ctx,
-        W * 0.76,
-        H * 0.97,
-        charScale * 0.98,
-        scene.speakerVoiceId,
-        scene.speakerGender,
-        t,
-        speakingNow,
-        -1
-      );
-    } else {
-      drawAnimatedCharacter(
-        ctx,
-        W * 0.24,
-        H * 0.97,
-        charScale * 0.98,
-        scene.speakerVoiceId,
-        scene.speakerGender,
-        t,
-        speakingNow,
-        1
-      );
-    }
+  if (isLivingMode) {
+    renderLivingSceneFrame(
+      ctx,
+      W,
+      H,
+      scene,
+      localTime,
+      progress,
+      scene.renderMode === 'hybrid-overlay' ? hasRealVideoBackdrop : Boolean(hasValidRef && refMedia)
+    );
   }
 
   // === PHOTOREALISTIC CINEMA ATMOSPHERE & PHYSICS LAYER ===
@@ -1396,12 +1118,6 @@ export async function generateGeminiStoryboardWithThoughts(opts: {
   };
 }
 
-const FALLBACK_SAMPLE_URLS = [
-  '/samples/halong_aerial.jpg',
-  '/samples/saigon_sunset.jpg',
-  '/samples/neon_street.jpg',
-];
-
 export async function generateLongFormAiVideo(
   req: LongFormAiVideoRequest
 ): Promise<LongFormAiVideoResult> {
@@ -1412,15 +1128,21 @@ export async function generateLongFormAiVideo(
   if (req.customScenes && req.customScenes.length > 0) {
     const sumDur = req.customScenes.reduce((acc, s) => acc + Math.max(3, s.duration), 0);
     const ratio = safeDuration / Math.max(1, sumDur);
-    scenes = req.customScenes.map((s, idx) => ({
-      ...s,
-      index: idx,
-      renderMode: activeRenderMode,
-      duration: Math.max(4, Math.round(s.duration * ratio * 10) / 10),
-      environment: inferEnvironmentFromText(`${s.title} ${s.dialogue} ${s.visualBrief}`, idx),
-    }));
+    scenes = req.customScenes.map((s, idx) => {
+      const env = inferEnvironmentFromText(`${s.title} ${s.dialogue} ${s.visualBrief}`, idx);
+      return {
+        ...s,
+        index: idx,
+        renderMode: activeRenderMode,
+        duration: Math.max(4, Math.round(s.duration * ratio * 10) / 10),
+        environment: env,
+        characterAction:
+          s.characterAction ||
+          inferCharacterAction(`${s.title} ${s.dialogue} ${s.actionDesc || s.visualBrief}`, env),
+      };
+    });
   } else {
-    req.onProgress?.(10, 'Đang biên kịch phân cảnh điện ảnh & thông số máy quay...');
+    req.onProgress?.(10, 'Đang biên kịch phân cảnh, nhân vật, bối cảnh & cử động...');
     scenes = await generateAiScriptDraft({
       idea: req.prompt,
       genre: 'travel-dialogue',
@@ -1428,7 +1150,13 @@ export async function generateLongFormAiVideo(
       attachedMedia: req.selectedMediaAssets,
       apiSettings: req.apiSettings,
     });
-    scenes = scenes.map((s) => ({ ...s, renderMode: activeRenderMode }));
+    scenes = scenes.map((s) => ({
+      ...s,
+      renderMode: activeRenderMode,
+      characterAction:
+        s.characterAction ||
+        inferCharacterAction(`${s.title} ${s.dialogue} ${s.actionDesc || s.visualBrief}`, s.environment),
+    }));
   }
 
   let baseSeed = 2026;
@@ -1453,6 +1181,9 @@ export async function generateLongFormAiVideo(
     const transition: TransitionType = i === 0 ? 'none' : sc.transition;
     const pose: AiSceneData['characterPose'] =
       i % 3 === 1 ? 'duo-dialogue' : i % 2 === 0 ? 'host-left' : 'host-right';
+    const characterAction =
+      sc.characterAction ||
+      inferCharacterAction(`${sc.title} ${sc.dialogue} ${sc.actionDesc || sc.visualBrief}`, sc.environment);
 
     const directorPrompt =
       sc.directorPrompt ||
@@ -1471,18 +1202,24 @@ export async function generateLongFormAiVideo(
     const pct = 15 + Math.round(((i + 0.5) / scenes.length) * 78);
     req.onProgress?.(
       pct,
-      activeRenderMode === 'photoreal-cinema'
-        ? `Đang tạo khung hình thực tế ${sc.shotType || 'WS'} • ${sc.title}...`
-        : `Đang dựng nhân vật 2D ${char.name} • ${sc.title}...`
+      activeRenderMode === '2d-animation'
+        ? `Đang dựng hoạt cảnh sống (${char.name} • ${characterAction})...`
+        : `Đang tìm / tạo VIDEO chuyển động cảnh ${i + 1}/${scenes.length}: ${sc.title}...`
     );
 
-    // If user uploaded/selected a video or image, keep it.
-    // Otherwise in photoreal-cinema mode, auto-fetch a unique real keyframe photo or AI FLUX/Imagen image!
+    // 3-TIER GENUINE VIDEO PIPELINE (ZERO dead static sample images!):
+    // Tier 1: AI MP4 (generatedVideoUrl from Omni 1.2 / Veo / Kling / Runway) OR user uploaded video
+    // Tier 2: Real Moving Stock Video (/api/ai-stock-video: Pexels -> Pixabay -> Wikimedia WebM/MP4)
+    // Tier 3: Living Animated Cinema (full-body articulated characters + props + parallax moving landscape)
     let keyframeCredit = sc.keyframeCredit;
-    if (!refAsset && sc.generatedVideoUrl) {
+    let videoSourceKind: AiSceneData['videoSourceKind'] = 'living-animation';
+
+    if (refAsset) {
+      videoSourceKind = refAsset.type === 'video' ? 'upload-video' : 'upload-image';
+    } else if (sc.generatedVideoUrl) {
       const vidAsset: MediaAsset = {
         id: uid('aivid'),
-        name: `AI MP4: ${sc.title}`,
+        name: `AI Video MP4: ${sc.title}`,
         type: 'video',
         url: sc.generatedVideoUrl,
         duration: dur,
@@ -1492,46 +1229,51 @@ export async function generateLongFormAiVideo(
       generatedAssets.push(vidAsset);
       assetMap.set(vidAsset.id, vidAsset);
       refAsset = vidAsset;
-    } else if (!refAsset && sc.generatedImageUrl) {
-      const imgAsset: MediaAsset = {
-        id: uid('aikf'),
-        name: `Keyframe: ${sc.title}`,
-        type: 'image',
-        url: sc.generatedImageUrl,
-        thumbnailUrl: sc.generatedImageUrl,
-        duration: dur,
-        sourceTag: 'ai-video',
-        createdAt: Date.now(),
-      };
-      generatedAssets.push(imgAsset);
-      assetMap.set(imgAsset.id, imgAsset);
-      refAsset = imgAsset;
-    } else if (!refAsset && activeRenderMode === 'photoreal-cinema' && req.autoFetchKeyframes !== false) {
+      videoSourceKind = 'ai-mp4';
+      keyframeCredit = keyframeCredit || 'AI Video MP4 ✓';
+    } else if (
+      (activeRenderMode === 'photoreal-cinema' || activeRenderMode === 'hybrid-overlay') &&
+      req.autoFetchKeyframes !== false
+    ) {
       const searchQ = getEnvironmentStockQuery(sc.environment, `${req.prompt} ${sc.title}`);
-      const kf = await requestSceneKeyframe({
-        prompt: directorPrompt,
+      const stockVid = await requestSceneStockVideo({
         searchQuery: searchQ,
+        fallbackQuery: getEnvironmentStockQuery(sc.environment, ''),
         aspectRatio: req.aspectRatio,
         apiSettings: req.apiSettings,
       });
-      const resolvedUrl = kf.imageUrl || FALLBACK_SAMPLE_URLS[i % FALLBACK_SAMPLE_URLS.length];
-      keyframeCredit = kf.imageUrl ? kf.credit : 'Dakken Cinema Sample';
-      const imgAsset: MediaAsset = {
-        id: uid('aikf'),
-        name: `Shot #${i + 1}: ${sc.title}`,
-        type: 'image',
-        url: resolvedUrl,
-        thumbnailUrl: resolvedUrl,
-        duration: dur,
-        sourceTag: 'ai-video',
-        createdAt: Date.now(),
-      };
-      generatedAssets.push(imgAsset);
-      assetMap.set(imgAsset.id, imgAsset);
-      refAsset = imgAsset;
-      sc.generatedImageUrl = resolvedUrl;
-      sc.keyframeCredit = keyframeCredit;
+
+      if (stockVid.videoUrl) {
+        const vidAsset: MediaAsset = {
+          id: uid('stvid'),
+          name: `Video Cảnh ${i + 1}: ${sc.title}`,
+          type: 'video',
+          url: stockVid.videoUrl,
+          thumbnailUrl: stockVid.posterUrl,
+          duration: stockVid.duration || dur,
+          sourceTag: 'ai-video',
+          createdAt: Date.now(),
+        };
+        generatedAssets.push(vidAsset);
+        assetMap.set(vidAsset.id, vidAsset);
+        refAsset = vidAsset;
+        videoSourceKind = 'stock-video';
+        keyframeCredit = stockVid.credit;
+        sc.generatedVideoUrl = stockVid.videoUrl;
+        sc.keyframeCredit = stockVid.credit;
+        if (stockVid.posterUrl) sc.generatedImageUrl = stockVid.posterUrl;
+      } else {
+        // Fallback gracefully to Living Animated Cinema (moving character + props + landscape)
+        videoSourceKind = 'living-animation';
+        keyframeCredit = 'Hoạt cảnh sống 2D/Parallax';
+      }
+    } else {
+      videoSourceKind = 'living-animation';
+      keyframeCredit = 'Hoạt cảnh sống 2D/Parallax';
     }
+
+    sc.videoSourceKind = videoSourceKind;
+    sc.characterAction = characterAction;
 
     const aiSceneData: AiSceneData = {
       prompt: req.prompt,
@@ -1542,13 +1284,19 @@ export async function generateLongFormAiVideo(
       lensSpec: sc.lensSpec || '35mm f/1.4 Cinema',
       lighting: sc.lighting || 'golden-hour',
       actionDesc: sc.actionDesc || sc.visualBrief,
+      characterAction,
       renderMode: activeRenderMode,
+      videoSourceKind,
+      characterLock: req.characterLock,
       speakerName: char.name,
       speakerVoiceId: char.id,
       speakerGender: char.gender,
       speakerColor: char.badgeColor,
       dialogueText: sc.dialogue,
-      showCharacter: activeRenderMode === '2d-animation' && sc.showCharacter !== false,
+      showCharacter:
+        activeRenderMode === '2d-animation' ||
+        activeRenderMode === 'hybrid-overlay' ||
+        videoSourceKind === 'living-animation',
       characterPose: pose,
       sceneIndex: i,
       totalScenes: scenes.length,
@@ -1565,7 +1313,7 @@ export async function generateLongFormAiVideo(
 
     const thumb = await buildThumbnailForScene(
       aiSceneData,
-      refAsset?.thumbnailUrl || (refAsset?.type === 'image' ? refAsset.url : undefined)
+      refAsset?.type === 'image' ? refAsset.thumbnailUrl || refAsset.url : refAsset?.thumbnailUrl
     );
 
     videoClips.push({
@@ -1573,13 +1321,13 @@ export async function generateLongFormAiVideo(
       trackId: 'track-video',
       type: 'ai-scene',
       assetId: refAsset?.id,
-      name: `${sc.shotType || 'SHOT'} • ${sc.title}`,
+      name: `${videoSourceKind === 'ai-mp4' ? 'AI MP4' : videoSourceKind === 'stock-video' ? 'VIDEO' : 'HOẠT CẢNH'} • ${sc.title}`,
       startTime: Math.round(cursor * 100) / 100,
       duration: dur,
       trimStart: 0,
       speed: 1,
       speedCurve: req.style === 'cinematic' ? 'hero-time' : 'none',
-      volume: refAsset?.type === 'video' ? 0.15 : 1,
+      volume: refAsset?.type === 'video' ? 0.12 : 1,
       fadeIn: i === 0 ? 0 : 0.25,
       fadeOut: isLast ? 0.6 : 0.25,
       transitionIn: transition,
@@ -1643,11 +1391,13 @@ export async function generateLongFormAiVideo(
     cursor += dur;
   }
 
+  const aiMp4Count = scenes.filter((s) => s.videoSourceKind === 'ai-mp4').length;
+  const stockCount = scenes.filter((s) => s.videoSourceKind === 'stock-video').length;
+  const livingCount = scenes.filter((s) => s.videoSourceKind === 'living-animation').length;
+
   req.onProgress?.(
     100,
-    activeRenderMode === 'photoreal-cinema'
-      ? 'Hoàn tất dựng Phim AI chân thực theo Storyboard!'
-      : 'Hoàn tất dựng Video AI hoạt hình 2D đúng kịch bản!'
+    `Hoàn tất VIDEO chuyển động (${aiMp4Count} AI MP4 • ${stockCount} Stock Video • ${livingCount} Hoạt cảnh sống)!`
   );
 
   return {
